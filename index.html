@@ -2,7 +2,10 @@
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="theme-color" content="#131927" />
   <title>奶酪快递 · Cheese Courier</title>
   <meta name="description" content="原创 3D 卡通低多边形网页小游戏：站在大奶酪轮上的小老鼠深夜穿越温馨厨房，避开障碍滚进墙角老鼠洞！" />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='26' fill='%23f4c430' stroke='%238c5a08' stroke-width='4'/%3E%3Ccircle cx='24' cy='26' r='5' fill='%23c2810c'/%3E%3Ccircle cx='40' cy='36' r='4' fill='%23c2810c'/%3E%3Ccircle cx='28' cy='43' r='3.5' fill='%23c2810c'/%3E%3C/svg%3E" />
@@ -41,8 +44,35 @@
     <div class="hud-top-right">
       <span class="hud-pill hud-cam-hint">🎥 拖拽 / Q E 转视角</span>
       <span id="hud-fps" class="hud-pill">60 FPS</span>
-      <button id="btn-mute-hud" class="hud-pill hud-icon-btn" type="button" title="开关音效">🔊</button>
-      <button id="btn-pause-hud" class="hud-pill hud-icon-btn" type="button" title="暂停 (Esc)">⏸ 暂停</button>
+      <button id="btn-mute-hud" class="hud-pill hud-icon-btn" type="button" title="开关音效" aria-label="开关音效">🔊</button>
+      <button id="btn-pause-hud" class="hud-pill hud-icon-btn" type="button" title="暂停 (Esc)" aria-label="暂停">⏸<span class="pause-label"> 暂停</span></button>
+    </div>
+  </div>
+
+  <!-- 移动端触控层（左摇杆 + 右跳跃/加速，仅触控模式且游戏中显示） -->
+  <div id="touch-controls" class="hidden" aria-hidden="true">
+    <div id="joystick-zone" class="joystick-zone">
+      <div id="joystick-base" class="joystick-base">
+        <div class="joystick-arrows" aria-hidden="true">
+          <span class="ja-up">▲</span>
+          <span class="ja-down">▼</span>
+          <span class="ja-left">◀</span>
+          <span class="ja-right">▶</span>
+        </div>
+        <div id="joystick-knob" class="joystick-knob"></div>
+      </div>
+    </div>
+
+    <div class="action-buttons">
+      <button id="btn-touch-boost" class="touch-btn touch-btn-boost" type="button" aria-label="加速冲刺">
+        <span id="touch-boost-ring" class="touch-btn-ring" aria-hidden="true"></span>
+        <span class="touch-btn-icon">⚡</span>
+        <span class="touch-btn-label">加速</span>
+      </button>
+      <button id="btn-touch-jump" class="touch-btn touch-btn-jump" type="button" aria-label="跳跃">
+        <span class="touch-btn-icon">⬆</span>
+        <span class="touch-btn-label">跳跃</span>
+      </button>
     </div>
   </div>
 
@@ -61,7 +91,7 @@
         Cheese Courier — 化身微小快递鼠踩着大奶酪轮闯入巨人厨房，避开重重厨具障碍，把奶酪安全滚进墙角暖光老鼠洞！
       </p>
 
-      <div class="controls-grid">
+      <div class="controls-grid controls-desktop">
         <div class="ctrl-item">
           <span class="ctrl-key">W A S D / ↑↓←→</span>
           <span class="ctrl-desc">相对当前视角滚动与转向</span>
@@ -80,6 +110,25 @@
         </div>
       </div>
 
+      <div class="controls-grid controls-touch">
+        <div class="ctrl-item">
+          <span class="ctrl-key">左下摇杆</span>
+          <span class="ctrl-desc">相对视角 360° 滚动与微调</span>
+        </div>
+        <div class="ctrl-item">
+          <span class="ctrl-key">滑屏 / 双指</span>
+          <span class="ctrl-desc">360° 旋转视角 · 捏合调远近</span>
+        </div>
+        <div class="ctrl-item">
+          <span class="ctrl-key">跳跃 / 加速</span>
+          <span class="ctrl-desc">右下大键起跳与短暂冲刺</span>
+        </div>
+        <div class="ctrl-item">
+          <span class="ctrl-key">右上 ⏸</span>
+          <span class="ctrl-desc">随时暂停、回检查点或重开</span>
+        </div>
+      </div>
+
       <button id="btn-start" class="btn-primary" type="button">开始配送 🧀</button>
     </div>
   </section>
@@ -89,11 +138,11 @@
     <div class="modal-card">
       <span class="game-badge">游戏暂停</span>
       <h2 class="modal-title">稍作歇脚</h2>
-      <p class="modal-subtitle">小老鼠稳稳踩在奶酪顶上等你回来，按 Esc 可随时继续。</p>
+      <p class="modal-subtitle">小老鼠稳稳踩在奶酪顶上等你回来<span class="kbd-hint">，按 Esc 可随时继续</span>。</p>
       <div class="btn-stack">
-        <button id="btn-resume" class="btn-primary" type="button">继续配送 (Esc)</button>
+        <button id="btn-resume" class="btn-primary" type="button">继续配送<span class="kbd-hint"> (Esc)</span></button>
         <button id="btn-pause-checkpoint" class="btn-secondary" type="button">回到最近检查点</button>
-        <button id="btn-pause-restart" class="btn-secondary" type="button">重新开始本关 (R)</button>
+        <button id="btn-pause-restart" class="btn-secondary" type="button">重新开始本关<span class="kbd-hint"> (R)</span></button>
         <button id="btn-mute-pause" class="btn-secondary" type="button">静音</button>
       </div>
     </div>
@@ -106,8 +155,8 @@
       <h2 id="fail-reason" class="modal-title" style="font-size:24px;">掉下橱柜台面啦！</h2>
       <p id="fail-checkpoint-note" class="modal-subtitle">复活位置：起点 · 橱柜台面</p>
       <div class="btn-stack">
-        <button id="btn-fail-checkpoint" class="btn-primary" type="button">从检查点继续 (空格)</button>
-        <button id="btn-fail-restart" class="btn-secondary" type="button">从头再来一次 (R)</button>
+        <button id="btn-fail-checkpoint" class="btn-primary" type="button">从检查点继续<span class="kbd-hint"> (空格)</span></button>
+        <button id="btn-fail-restart" class="btn-secondary" type="button">从头再来一次<span class="kbd-hint"> (R)</span></button>
       </div>
     </div>
   </section>

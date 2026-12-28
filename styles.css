@@ -4,12 +4,17 @@
   padding: 0;
   user-select: none;
   -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
 }
 
 html, body {
   width: 100%;
   height: 100%;
+  height: 100dvh;
   overflow: hidden;
+  overscroll-behavior: none;
+  touch-action: none;
   background: #131927;
   font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
   color: #fdf6e7;
@@ -17,9 +22,10 @@ html, body {
 
 #game-canvas {
   display: block;
-  width: 100vw;
-  height: 100vh;
+  width: 100%;
+  height: 100%;
   cursor: grab;
+  touch-action: none;
 }
 
 #game-canvas.dragging {
@@ -65,7 +71,11 @@ html, body {
   inset: 0;
   pointer-events: none;
   z-index: 12;
-  padding: 16px 18px;
+  padding:
+    calc(env(safe-area-inset-top, 0px) + 16px)
+    calc(env(safe-area-inset-right, 0px) + 18px)
+    calc(env(safe-area-inset-bottom, 0px) + 16px)
+    calc(env(safe-area-inset-left, 0px) + 18px);
 }
 
 .hud-top-left {
@@ -157,8 +167,8 @@ html, body {
 
 .hud-top-right {
   position: fixed;
-  top: 16px;
-  right: 18px;
+  top: calc(env(safe-area-inset-top, 0px) + 16px);
+  right: calc(env(safe-area-inset-right, 0px) + 18px);
   display: flex;
   align-items: center;
   gap: 8px;
@@ -180,6 +190,7 @@ html, body {
 
 .hud-icon-btn {
   cursor: pointer;
+  touch-action: manipulation;
   transition: transform 0.12s ease, background 0.15s ease;
 }
 
@@ -238,7 +249,14 @@ html, body {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 20px;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
+  padding:
+    calc(env(safe-area-inset-top, 0px) + 16px)
+    calc(env(safe-area-inset-right, 0px) + 16px)
+    calc(env(safe-area-inset-bottom, 0px) + 16px)
+    calc(env(safe-area-inset-left, 0px) + 16px);
   background: rgba(12, 14, 22, 0.56);
   backdrop-filter: blur(7px);
   -webkit-backdrop-filter: blur(7px);
@@ -247,6 +265,7 @@ html, body {
 .modal-card {
   width: 100%;
   max-width: 440px;
+  margin: auto;
   background: linear-gradient(165deg, rgba(44, 34, 29, 0.96) 0%, rgba(28, 23, 24, 0.97) 100%);
   border: 1.5px solid rgba(255, 212, 128, 0.32);
   border-radius: 22px;
@@ -317,6 +336,7 @@ html, body {
   width: 100%;
   border: none;
   cursor: pointer;
+  touch-action: manipulation;
   border-radius: 14px;
   padding: 13px 20px;
   font-size: 16px;
@@ -338,6 +358,7 @@ html, body {
 .btn-secondary {
   width: 100%;
   cursor: pointer;
+  touch-action: manipulation;
   border-radius: 12px;
   padding: 10px 16px;
   font-size: 13.5px;
@@ -435,4 +456,496 @@ html, body {
 .checklist li.ok {
   color: #ffe285;
   font-weight: 600;
+}
+
+/* =========================================================
+ * 移动端触控层 & 响应式屏幕适配（竖屏 / 横屏 / 微信 / 刘海屏）
+ * ========================================================= */
+.controls-touch {
+  display: none;
+}
+
+body.touch-mode .controls-desktop,
+body.touch-mode .hud-cam-hint,
+body.touch-mode .kbd-hint {
+  display: none;
+}
+
+body.touch-mode .controls-touch {
+  display: grid;
+}
+
+/* 触控模式下将教学/检查点横幅移至上方居中，彻底避免被拇指或虚拟按键遮挡 */
+body.touch-mode #toast-banner {
+  bottom: auto;
+  top: calc(env(safe-area-inset-top, 0px) + 112px);
+  transform: translate(-50%, -10px);
+  padding: 8px 14px;
+  max-width: min(88vw, 400px);
+}
+
+body.touch-mode #toast-banner.visible {
+  transform: translate(-50%, 0);
+}
+
+/* 触控操作容器（不拦截中间画布滑屏转视角） */
+#touch-controls {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 14;
+  touch-action: none;
+}
+
+/* 左下虚拟摇杆热区（略大于视觉圆盘，拇指轻偏也能稳稳吸附） */
+.joystick-zone {
+  position: fixed;
+  left: env(safe-area-inset-left, 0px);
+  bottom: env(safe-area-inset-bottom, 0px);
+  width: clamp(164px, 42vw, 220px);
+  height: clamp(164px, 34dvh, 214px);
+  display: flex;
+  align-items: flex-end;
+  justify-content: flex-start;
+  padding: 0 0 24px 22px;
+  pointer-events: auto;
+  touch-action: none;
+}
+
+.joystick-base {
+  position: relative;
+  width: 118px;
+  height: 118px;
+  border-radius: 50%;
+  background: radial-gradient(circle at center, rgba(28, 22, 24, 0.24) 0%, rgba(28, 22, 24, 0.56) 100%);
+  border: 2px solid rgba(255, 220, 145, 0.34);
+  box-shadow:
+    inset 0 0 18px rgba(0, 0, 0, 0.35),
+    0 8px 24px rgba(0, 0, 0, 0.28);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  will-change: transform;
+}
+
+.joystick-base:not(.active),
+.joystick-base:not(.active) .joystick-knob {
+  transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.joystick-base.active {
+  border-color: rgba(255, 224, 128, 0.72);
+  box-shadow:
+    inset 0 0 22px rgba(255, 210, 88, 0.16),
+    0 0 24px rgba(245, 190, 56, 0.28);
+}
+
+.joystick-arrows span {
+  position: absolute;
+  font-size: 9px;
+  color: rgba(255, 232, 178, 0.35);
+  pointer-events: none;
+}
+
+.joystick-arrows .ja-up { top: 8px; left: 50%; transform: translateX(-50%); }
+.joystick-arrows .ja-down { bottom: 8px; left: 50%; transform: translateX(-50%); }
+.joystick-arrows .ja-left { left: 9px; top: 50%; transform: translateY(-50%); }
+.joystick-arrows .ja-right { right: 9px; top: 50%; transform: translateY(-50%); }
+
+.joystick-knob {
+  width: 50px;
+  height: 50px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #fff0a8 0%, #f5be32 62%, #c98614 100%);
+  border: 2px solid rgba(255, 248, 220, 0.75);
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.42);
+  pointer-events: none;
+  will-change: transform;
+}
+
+/* 右下动作按键组（斜向人体工学双键：上方偏左加速 + 右下大跳跃键） */
+.action-buttons {
+  position: fixed;
+  right: calc(env(safe-area-inset-right, 0px) + 18px);
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 24px);
+  display: flex;
+  align-items: flex-end;
+  gap: 14px;
+  pointer-events: none;
+}
+
+.touch-btn {
+  position: relative;
+  border-radius: 50%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  pointer-events: auto;
+  touch-action: none;
+  cursor: pointer;
+  color: #fff6e0;
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  transition: transform 0.08s ease, box-shadow 0.12s ease, opacity 0.15s ease;
+}
+
+.touch-btn-jump {
+  width: 78px;
+  height: 78px;
+  border: 2px solid rgba(255, 232, 152, 0.65);
+  background: radial-gradient(circle at 35% 28%, rgba(255, 220, 102, 0.48) 0%, rgba(224, 152, 24, 0.46) 100%);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.38);
+}
+
+.touch-btn-boost {
+  width: 64px;
+  height: 64px;
+  margin-bottom: 24px;
+  border: 1.5px solid rgba(255, 220, 145, 0.32);
+  background: rgba(28, 22, 26, 0.58);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.36);
+}
+
+/* 加速键外圈环形能量指示器 */
+.touch-btn-ring {
+  position: absolute;
+  inset: -4px;
+  border-radius: 50%;
+  padding: 3px;
+  background: conic-gradient(
+    #fde047 0%,
+    #f59e0b var(--boost-pct, 100%),
+    rgba(255, 255, 255, 0.14) var(--boost-pct, 100%),
+    rgba(255, 255, 255, 0.14) 100%
+  );
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  pointer-events: none;
+}
+
+.touch-btn-boost.low-energy {
+  opacity: 0.56;
+}
+
+.touch-btn-icon {
+  position: relative;
+  z-index: 1;
+  font-size: 20px;
+  line-height: 1;
+  pointer-events: none;
+}
+
+.touch-btn-jump .touch-btn-icon {
+  font-size: 22px;
+}
+
+.touch-btn-label {
+  position: relative;
+  z-index: 1;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  color: #fff6dc;
+  pointer-events: none;
+}
+
+.touch-btn.pressed {
+  transform: scale(0.9);
+  box-shadow: 0 0 22px rgba(255, 214, 88, 0.65);
+}
+
+.touch-btn-jump.pressed {
+  background: radial-gradient(circle at 35% 28%, rgba(255, 232, 130, 0.78) 0%, rgba(242, 174, 34, 0.72) 100%);
+}
+
+.touch-btn-boost.pressed {
+  background: rgba(245, 168, 28, 0.52);
+}
+
+/* 窄屏手机（竖屏为主）紧凑 HUD 与弹窗适配 */
+@media (max-width: 720px) {
+  #hud {
+    padding:
+      calc(env(safe-area-inset-top, 0px) + 10px)
+      calc(env(safe-area-inset-right, 0px) + 10px)
+      calc(env(safe-area-inset-bottom, 0px) + 10px)
+      calc(env(safe-area-inset-left, 0px) + 10px);
+  }
+
+  .hud-top-left {
+    min-width: 0;
+    padding: 8px 11px;
+    gap: 5px;
+    border-radius: 13px;
+  }
+
+  .hud-row {
+    gap: 10px;
+    font-size: 11.5px;
+  }
+
+  .cheese-wedge-icon {
+    width: 13px;
+    height: 13px;
+  }
+
+  .boost-track {
+    width: 76px;
+    height: 7px;
+  }
+
+  .hud-top-right {
+    top: calc(env(safe-area-inset-top, 0px) + 10px);
+    right: calc(env(safe-area-inset-right, 0px) + 10px);
+    gap: 6px;
+  }
+
+  .hud-cam-hint,
+  #hud-fps {
+    display: none;
+  }
+
+  .hud-icon-btn {
+    min-width: 40px;
+    min-height: 40px;
+    padding: 0 10px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 15px;
+  }
+
+  .pause-label {
+    display: none;
+  }
+
+  .modal-card {
+    padding: 20px 18px 18px;
+    border-radius: 18px;
+  }
+
+  .modal-title {
+    font-size: 25px;
+  }
+
+  .modal-subtitle {
+    font-size: 12.5px;
+  }
+
+  .controls-grid {
+    gap: 7px;
+    margin: 14px 0 16px;
+  }
+
+  .ctrl-item {
+    padding: 7px 9px;
+  }
+
+  .ctrl-desc {
+    font-size: 11.5px;
+  }
+
+  .star-item {
+    font-size: 34px;
+  }
+
+  .stat-v {
+    font-size: 13.5px;
+  }
+
+  body.touch-mode #toast-banner {
+    top: calc(env(safe-area-inset-top, 0px) + 102px);
+  }
+}
+
+/* 超窄屏微调（如 360px 以下小屏手机） */
+@media (max-width: 380px) {
+  .joystick-zone {
+    padding: 0 0 18px 14px;
+  }
+
+  .joystick-base {
+    width: 106px;
+    height: 106px;
+  }
+
+  .joystick-knob {
+    width: 44px;
+    height: 44px;
+  }
+
+  .action-buttons {
+    right: calc(env(safe-area-inset-right, 0px) + 12px);
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 18px);
+    gap: 10px;
+  }
+
+  .touch-btn-jump {
+    width: 72px;
+    height: 72px;
+  }
+
+  .touch-btn-boost {
+    width: 58px;
+    height: 58px;
+    margin-bottom: 18px;
+  }
+}
+
+/* 手机横屏矮屏适配（如 iPhone / Android 横屏，高度 360px ~ 480px） */
+@media (max-height: 500px) {
+  #hud {
+    padding:
+      calc(env(safe-area-inset-top, 0px) + 8px)
+      calc(env(safe-area-inset-right, 0px) + 12px)
+      calc(env(safe-area-inset-bottom, 0px) + 8px)
+      calc(env(safe-area-inset-left, 0px) + 12px);
+  }
+
+  .hud-top-left {
+    min-width: 0;
+    padding: 6px 10px;
+    gap: 4px;
+    border-radius: 12px;
+  }
+
+  .hud-row {
+    gap: 8px;
+    font-size: 11px;
+  }
+
+  .boost-track {
+    width: 74px;
+    height: 6px;
+  }
+
+  .hud-top-right {
+    top: calc(env(safe-area-inset-top, 0px) + 8px);
+    right: calc(env(safe-area-inset-right, 0px) + 12px);
+    gap: 6px;
+  }
+
+  .hud-icon-btn {
+    min-width: 36px;
+    min-height: 36px;
+    padding: 0 9px;
+  }
+
+  /* 横屏顶部中间空间充裕，toast 贴顶居中不遮挡视角 */
+  body.touch-mode #toast-banner {
+    top: calc(env(safe-area-inset-top, 0px) + 8px);
+    max-width: min(52vw, 380px);
+    padding: 6px 12px;
+  }
+
+  #toast-title {
+    font-size: 12.5px;
+  }
+
+  #toast-text {
+    font-size: 11.5px;
+  }
+
+  .joystick-zone {
+    width: clamp(148px, 30vw, 196px);
+    height: clamp(138px, 46dvh, 178px);
+    padding: 0 0 14px 18px;
+  }
+
+  .joystick-base {
+    width: 102px;
+    height: 102px;
+  }
+
+  .joystick-knob {
+    width: 44px;
+    height: 44px;
+  }
+
+  .action-buttons {
+    right: calc(env(safe-area-inset-right, 0px) + 16px);
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 14px);
+    gap: 12px;
+  }
+
+  .touch-btn-jump {
+    width: 68px;
+    height: 68px;
+  }
+
+  .touch-btn-boost {
+    width: 56px;
+    height: 56px;
+    margin-bottom: 16px;
+  }
+
+  .modal-card {
+    max-width: 500px;
+    padding: 14px 18px;
+    border-radius: 16px;
+  }
+
+  .game-badge {
+    margin-bottom: 5px;
+    padding: 3px 10px;
+    font-size: 11px;
+  }
+
+  .modal-title {
+    font-size: 22px;
+  }
+
+  .modal-subtitle {
+    margin-top: 4px;
+    font-size: 12px;
+    line-height: 1.35;
+  }
+
+  .controls-grid {
+    gap: 6px;
+    margin: 10px 0 12px;
+  }
+
+  .ctrl-item {
+    padding: 6px 8px;
+  }
+
+  .btn-primary {
+    padding: 10px 16px;
+    font-size: 14.5px;
+  }
+
+  .btn-secondary {
+    padding: 8px 14px;
+    font-size: 12.5px;
+  }
+
+  .btn-stack {
+    gap: 7px;
+    margin-top: 10px;
+  }
+
+  .stars-row {
+    margin: 4px 0 2px;
+  }
+
+  .star-item {
+    font-size: 30px;
+  }
+
+  .stats-grid {
+    margin: 8px 0;
+  }
+
+  .checklist {
+    padding: 7px 10px;
+    margin-bottom: 10px;
+    font-size: 11.5px;
+  }
 }

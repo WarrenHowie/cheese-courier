@@ -32,11 +32,20 @@ window.CheeseCourier.UIManager = class UIManager {
     this.btnMuteHud = document.getElementById('btn-mute-hud');
     this.btnMutePause = document.getElementById('btn-mute-pause');
 
+    this.elTouchControls = document.getElementById('touch-controls');
+    this.btnTouchBoost = document.getElementById('btn-touch-boost');
+    this.elTouchBoostRing = document.getElementById('touch-boost-ring');
+    this.btnTouchJump = document.getElementById('btn-touch-jump');
+
+    this.isTouchMode = false;
+    this.currentScreen = 'start';
     this.toastTimer = 0;
     this.lastToastKey = '';
     this.integrityNodes = [];
     this.lastIntegrity = -1;
     this.lastMaxIntegrity = -1;
+    this.lastBoostRingPct = -1;
+    this.lastBoostLow = null;
 
     this._bindEvents();
   }
@@ -65,17 +74,32 @@ window.CheeseCourier.UIManager = class UIManager {
     this.btnMutePause.textContent = muted ? '开启音效' : '静音';
   }
 
+  setTouchMode(enabled) {
+    this.isTouchMode = !!enabled;
+    document.body.classList.toggle('touch-mode', this.isTouchMode);
+    this._syncTouchControlsVisibility();
+  }
+
+  _syncTouchControlsVisibility() {
+    if (!this.elTouchControls) return;
+    const show = this.isTouchMode && this.currentScreen === 'playing';
+    this.elTouchControls.classList.toggle('hidden', !show);
+    this.elTouchControls.setAttribute('aria-hidden', String(!show));
+  }
+
   hideToast() {
     this.toastTimer = 0;
     this.elToast.classList.remove('visible');
   }
 
   showScreen(name) {
+    this.currentScreen = name;
     this.screenStart.classList.toggle('hidden', name !== 'start');
     this.screenPause.classList.toggle('hidden', name !== 'pause');
     this.screenFail.classList.toggle('hidden', name !== 'fail');
     this.screenVictory.classList.toggle('hidden', name !== 'victory');
     this.elHud.classList.toggle('hidden', name === 'start');
+    this._syncTouchControlsVisibility();
 
     // 暂停、失败、通关或开始界面弹出时一律立即隐藏底部 toast 横幅，绝不重叠遮挡弹窗
     if (name !== 'playing') {
@@ -91,12 +115,27 @@ window.CheeseCourier.UIManager = class UIManager {
     return `${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}`;
   }
 
-  updateHud({ elapsed, timeLimit, crumbs, totalCrumbs, integrity, maxIntegrity, boostEnergy, fps }) {
+  updateHud({ elapsed, timeLimit, crumbs, totalCrumbs, integrity, maxIntegrity, boostEnergy, boostCooldown, fps }) {
     const remain = Math.max(0, timeLimit - elapsed);
     this.elTimer.textContent = `${this.formatTime(elapsed)} / 剩 ${Math.ceil(remain)}s`;
     this.elTimer.classList.toggle('warn-time', remain <= 20);
     this.elCrumbs.textContent = `${crumbs} / ${totalCrumbs}`;
-    this.elBoostFill.style.width = `${Math.max(0, Math.min(100, boostEnergy))}%`;
+    const clampedBoost = Math.max(0, Math.min(100, boostEnergy));
+    this.elBoostFill.style.width = `${clampedBoost}%`;
+
+    if (this.elTouchBoostRing && this.btnTouchBoost) {
+      const pctInt = Math.round(clampedBoost);
+      if (pctInt !== this.lastBoostRingPct) {
+        this.elTouchBoostRing.style.setProperty('--boost-pct', `${pctInt}%`);
+        this.lastBoostRingPct = pctInt;
+      }
+      const isLow = clampedBoost <= 8 || (boostCooldown && boostCooldown > 0);
+      if (isLow !== this.lastBoostLow) {
+        this.btnTouchBoost.classList.toggle('low-energy', !!isLow);
+        this.lastBoostLow = isLow;
+      }
+    }
+
     if (typeof fps === 'number') {
       this.elFps.textContent = `${fps} FPS`;
     }

@@ -25,7 +25,7 @@ window.CheeseCourier.AudioEngine = class AudioEngine {
       if (!AC) return null;
       this.ctx = new AC();
     }
-    if (this.ctx.state === 'suspended') {
+    if (this.ctx.state === 'suspended' || this.ctx.state === 'interrupted') {
       this.ctx.resume().catch(() => {});
     }
     if (!this.rollStarted && this.ctx) {

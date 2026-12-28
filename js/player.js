@@ -783,9 +783,20 @@ window.CheeseCourier.Player = class Player {
     if (this.jumpBufferTimer > 0) this.jumpBufferTimer = Math.max(0, this.jumpBufferTimer - dt);
     if (this.boostCooldown > 0) this.boostCooldown = Math.max(0, this.boostCooldown - dt);
 
-    // 1. 计算相对当前摄像机水平朝向的目标移动方向（W 永远朝镜头前方滚，A/D 相对镜头丝滑转向！）
-    const fwdIn = (input.forward ? 1 : 0) - (input.backward ? 1 : 0);
-    const rightIn = (input.right ? 1 : 0) - (input.left ? 1 : 0);
+    // 1. 计算相对当前摄像机水平朝向的目标移动方向（兼容键盘与虚拟摇杆模拟量）
+    const keyFwd = (input.forward ? 1 : 0) - (input.backward ? 1 : 0);
+    const keyRight = (input.right ? 1 : 0) - (input.left ? 1 : 0);
+    const stickFwd = input.moveY || 0;
+    const stickRight = input.moveX || 0;
+
+    let fwdIn = keyFwd !== 0 ? keyFwd : stickFwd;
+    let rightIn = keyRight !== 0 ? keyRight : stickRight;
+    const rawMag = Math.hypot(fwdIn, rightIn);
+    const inputMag = Math.min(1, rawMag);
+    if (rawMag > 1) {
+      fwdIn /= rawMag;
+      rightIn /= rawMag;
+    }
 
     const camFwdX = -Math.sin(camYaw);
     const camFwdZ = -Math.cos(camYaw);
@@ -801,8 +812,8 @@ window.CheeseCourier.Player = class Player {
       moveZ /= moveLen;
     }
 
-    // 2. Shift 短暂加速逻辑
-    const wantsBoost = input.boost && hasMoveInput && this.boostCooldown <= 0 && this.boostEnergy > 8;
+    // 2. Shift / 触控加速键 短暂加速逻辑
+    const wantsBoost = (input.boost || input.touchBoost) && hasMoveInput && this.boostCooldown <= 0 && this.boostEnergy > 8;
     if (wantsBoost) {
       if (!this.isBoosting) audio.playBoost();
       this.isBoosting = true;
@@ -816,9 +827,11 @@ window.CheeseCourier.Player = class Player {
       this.boostEnergy = Math.min(100, this.boostEnergy + 24 * dt);
     }
 
-    // 3. 自然惯性滚动加速度与转向朝向平滑插值
-    const maxSpeed = this.isBoosting ? 10.2 : 6.9;
-    const accel = this.grounded ? (this.isBoosting ? 24.5 : 17.5) : 9.2;
+    // 3. 自然惯性滚动加速度与转向朝向平滑插值（支持摇杆轻推慢滚微调，键盘始终满速 1.0）
+    const speedScale = this.isBoosting ? 1 : (0.35 + 0.65 * inputMag);
+    const accelScale = this.isBoosting ? 1 : (0.55 + 0.45 * inputMag);
+    const maxSpeed = (this.isBoosting ? 10.2 : 6.9) * speedScale;
+    const accel = (this.grounded ? (this.isBoosting ? 24.5 : 17.5) : 9.2) * accelScale;
     const slopeBonus = (this.currentSurface && this.currentSurface.kind === 'rampZ') ? 2.5 : 0;
 
     let steerDelta = 0;

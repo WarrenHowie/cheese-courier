@@ -45,9 +45,9 @@ window.CheeseCourier.GameApp = class GameApp {
     this.camPitch = 0.21;        // ~12° 低机位微仰视巨物厨房
     this.minPitch = -0.21;       // -12°
     this.maxPitch = 0.733;       // +42°
-    this.camDist = 3.05;         // 贴近小鼠肩后，巨物感拉满
+    this.camDist = window.innerWidth < window.innerHeight ? 3.55 : 3.05;
     this.minDist = 2.05;
-    this.maxDist = 4.95;
+    this.maxDist = 5.15;
     this.effectiveDist = this.camDist;
 
     this.isDraggingCam = false;
@@ -60,21 +60,40 @@ window.CheeseCourier.GameApp = class GameApp {
     this.raycaster = new THREE.Raycaster();
     this.victoryTimer = 0;
 
-    // 键盘输入状态
+    // 键盘 + 触控摇杆统一输入状态
     this.input = {
       forward: false,
       backward: false,
       left: false,
       right: false,
       boost: false,
+      touchBoost: false,
       camLeft: false,
-      camRight: false
+      camRight: false,
+      moveX: 0,
+      moveY: 0
+    };
+
+    // 移动端触控状态（严格按 touch.identifier 隔离多指，杜绝串指与卡键）
+    this.isTouchMode = this._detectTouchDevice();
+    this.touchState = {
+      lastTouchTime: 0,
+      joyTouchId: null,
+      joyOriginX: 0,
+      joyOriginY: 0,
+      joyMaxRadius: 46,
+      boostTouchId: null,
+      jumpTouchId: null,
+      camTouches: new Map(),
+      pinchLastDist: 0
     };
 
     this._initRenderer();
     this._initWorld();
     this._initUI();
+    this.ui.setTouchMode(this.isTouchMode);
     this._bindInputs();
+    this._bindTouchInputs();
 
     this.player.resetTo(this.level.spawn, false);
     this._snapCameraToPlayer();
@@ -87,13 +106,65 @@ window.CheeseCourier.GameApp = class GameApp {
     requestAnimationFrame((t) => this._loop(t));
   }
 
+  _detectTouchDevice() {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('touch') === '1') return true;
+    } catch (_) {
+      // ignore URLSearchParams errors
+    }
+    return (
+      ('ontouchstart' in window) ||
+      (navigator.maxTouchPoints > 0) ||
+      (window.matchMedia && window.matchMedia('(pointer: coarse)').matches)
+    );
+  }
+
+  _enableTouchMode() {
+    if (this.isTouchMode) return;
+    this.isTouchMode = true;
+    if (this.ui) {
+      this.ui.setTouchMode(true);
+    }
+  }
+
+  _getBaseFov() {
+    const aspect = this.camera ? this.camera.aspect : (window.innerWidth / Math.max(1, window.innerHeight));
+    if (aspect < 1) {
+      return Math.min(80, Math.max(60, 60 + (1 - aspect) * 34));
+    }
+    return 60;
+  }
+
+  _getDefaultCamDist() {
+    const aspect = this.camera ? this.camera.aspect : (window.innerWidth / Math.max(1, window.innerHeight));
+    return aspect < 1 ? 3.55 : 3.05;
+  }
+
+  _resizeViewport() {
+    const w = Math.max(1, window.innerWidth);
+    const h = Math.max(1, window.innerHeight);
+    const prevPortrait = this.camera.aspect < 1;
+    const nextPortrait = w < h;
+    this.camera.aspect = w / h;
+    if (prevPortrait !== nextPortrait) {
+      this.camDist = this._getDefaultCamDist();
+      this.effectiveDist = this.camDist;
+    }
+    const baseFov = this._getBaseFov();
+    this.camera.fov = (this.player && this.player.isBoosting) ? baseFov + 7 : baseFov;
+    this.camera.updateProjectionMatrix();
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+    this.renderer.setSize(w, h);
+  }
+
   _initRenderer() {
     this.renderer = new THREE.WebGLRenderer({
       canvas: this.canvas,
       antialias: true,
       powerPreference: 'high-performance'
     });
-    // M1 Mac 8GB 优化：限制像素比上限 1.5，兼顾清晰度与稳定 60fps
+    // 兼顾高分屏清晰度与移动端/笔记本稳定 60fps
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.shadowMap.enabled = true;
@@ -103,15 +174,20 @@ window.CheeseCourier.GameApp = class GameApp {
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
 
     this.scene = new THREE.Scene();
-    // 基础 FOV 提升至 60°，强化贴地小鼠仰望巨人厨房的纵深与巨物压迫感
-    this.camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 120);
+    const initAspect = window.innerWidth / Math.max(1, window.innerHeight);
+    const initFov = initAspect < 1 ? Math.min(80, Math.max(60, 60 + (1 - initAspect) * 34)) : 60;
+    this.camera = new THREE.PerspectiveCamera(initFov, initAspect, 0.1, 120);
 
-    window.addEventListener('resize', () => {
-      this.camera.aspect = window.innerWidth / window.innerHeight;
-      this.camera.updateProjectionMatrix();
-      this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
-      this.renderer.setSize(window.innerWidth, window.innerHeight);
+    const onResize = () => this._resizeViewport();
+    window.addEventListener('resize', onResize);
+    window.addEventListener('orientationchange', () => {
+      onResize();
+      setTimeout(onResize, 120);
+      setTimeout(onResize, 320);
     });
+    if (window.visualViewport) {
+      window.visualViewport.addEventListener('resize', onResize);
+    }
   }
 
   _initWorld() {
@@ -199,6 +275,7 @@ window.CheeseCourier.GameApp = class GameApp {
 
     this.canvas.addEventListener('mousedown', (e) => {
       if (this.state !== 'playing') return;
+      if (performance.now() - this.touchState.lastTouchTime < 600) return;
       if (e.button !== 0 && e.button !== 2) return;
       this.audio.unlock();
       this.isDraggingCam = true;
@@ -210,6 +287,7 @@ window.CheeseCourier.GameApp = class GameApp {
 
     window.addEventListener('mousemove', (e) => {
       if (!this.isDraggingCam || this.state !== 'playing') return;
+      if (this.touchState.camTouches.size > 0) return;
       const dx = e.clientX - this.dragLastX;
       const dy = e.clientY - this.dragLastY;
       this.dragLastX = e.clientX;
@@ -235,20 +313,325 @@ window.CheeseCourier.GameApp = class GameApp {
       this.camDist = Math.max(this.minDist, Math.min(this.maxDist, this.camDist + e.deltaY * 0.0022));
     }, { passive: false });
 
-    // 4. 失焦安全自动暂停
-    window.addEventListener('blur', () => {
-      Object.keys(this.input).forEach((k) => { this.input[k] = false; });
-      endDrag();
+    // 4. 失焦 / 切后台（手机回桌面、接电话、切微信窗口）安全自动暂停
+    const handleBackground = () => {
+      this._resetAllInputs();
       if (this.state === 'playing') {
         this.togglePause();
+      } else {
+        this.audio.updateRoll(0, false);
       }
+    };
+    window.addEventListener('blur', handleBackground);
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) handleBackground();
     });
+  }
+
+  _resetAllInputs() {
+    this.input.forward = false;
+    this.input.backward = false;
+    this.input.left = false;
+    this.input.right = false;
+    this.input.boost = false;
+    this.input.touchBoost = false;
+    this.input.camLeft = false;
+    this.input.camRight = false;
+    this.input.moveX = 0;
+    this.input.moveY = 0;
+
+    this.isDraggingCam = false;
+    this.canvas.classList.remove('dragging');
+
+    const ts = this.touchState;
+    ts.joyTouchId = null;
+    ts.boostTouchId = null;
+    ts.jumpTouchId = null;
+    ts.camTouches.clear();
+    ts.pinchLastDist = 0;
+
+    if (this._joyBaseEl) {
+      this._joyBaseEl.style.transform = '';
+      this._joyBaseEl.classList.remove('active');
+    }
+    if (this._joyKnobEl) {
+      this._joyKnobEl.style.transform = '';
+    }
+    if (this._btnTouchBoostEl) {
+      this._btnTouchBoostEl.classList.remove('pressed');
+    }
+    if (this._btnTouchJumpEl) {
+      this._btnTouchJumpEl.classList.remove('pressed');
+    }
+  }
+
+  _bindTouchInputs() {
+    const joyZone = document.getElementById('joystick-zone');
+    const joyBase = document.getElementById('joystick-base');
+    const joyKnob = document.getElementById('joystick-knob');
+    const btnBoost = document.getElementById('btn-touch-boost');
+    const btnJump = document.getElementById('btn-touch-jump');
+
+    this._joyBaseEl = joyBase;
+    this._joyKnobEl = joyKnob;
+    this._btnTouchBoostEl = btnBoost;
+    this._btnTouchJumpEl = btnJump;
+
+    // 首次触摸屏幕时自动解锁触控模式与 iOS/微信 AudioContext
+    window.addEventListener('touchstart', () => {
+      this.touchState.lastTouchTime = performance.now();
+      this._enableTouchMode();
+      this.audio.unlock();
+    }, { capture: true, passive: true });
+
+    const findTouchById = (touchList, id) => {
+      for (let i = 0; i < touchList.length; i++) {
+        if (touchList[i].identifier === id) return touchList[i];
+      }
+      return null;
+    };
+
+    // 1. 左下角浮动虚拟摇杆（360° 模拟量输出 + 死区过滤）
+    if (joyZone && joyBase && joyKnob) {
+      const updateStick = (clientX, clientY) => {
+        const ts = this.touchState;
+        const dx = clientX - ts.joyOriginX;
+        const dy = clientY - ts.joyOriginY;
+        const dist = Math.hypot(dx, dy);
+        const maxR = ts.joyMaxRadius;
+        const clamped = Math.min(dist, maxR);
+        const nx = dist > 0.001 ? dx / dist : 0;
+        const ny = dist > 0.001 ? dy / dist : 0;
+
+        joyKnob.style.transform = `translate3d(${(nx * clamped).toFixed(1)}px, ${(ny * clamped).toFixed(1)}px, 0)`;
+
+        const norm = clamped / maxR;
+        const deadzone = 0.12;
+        if (norm <= deadzone) {
+          this.input.moveX = 0;
+          this.input.moveY = 0;
+        } else {
+          const mag = (norm - deadzone) / (1 - deadzone);
+          this.input.moveX = nx * mag;
+          this.input.moveY = -ny * mag; // 向上推为前进 (+moveY)
+        }
+      };
+
+      const releaseStick = () => {
+        this.touchState.joyTouchId = null;
+        this.input.moveX = 0;
+        this.input.moveY = 0;
+        joyBase.style.transform = '';
+        joyBase.classList.remove('active');
+        joyKnob.style.transform = '';
+      };
+
+      joyZone.addEventListener('touchstart', (e) => {
+        if (this.state !== 'playing') return;
+        this.touchState.lastTouchTime = performance.now();
+        e.preventDefault();
+        e.stopPropagation();
+        this.audio.unlock();
+        if (this.touchState.joyTouchId !== null) return;
+
+        const t = e.changedTouches[0];
+        if (!t) return;
+
+        // 计算自然位置并让摇杆轻微浮动吸附到拇指落点（同时限制在安全区内）
+        joyBase.style.transform = '';
+        const baseRect = joyBase.getBoundingClientRect();
+        const zoneRect = joyZone.getBoundingClientRect();
+        const restX = baseRect.left + baseRect.width * 0.5;
+        const restY = baseRect.top + baseRect.height * 0.5;
+        const baseHalf = baseRect.width * 0.5;
+        const pad = baseHalf * 0.72;
+
+        const originX = Math.max(zoneRect.left + pad, Math.min(zoneRect.right - pad, t.clientX));
+        const originY = Math.max(zoneRect.top + pad, Math.min(zoneRect.bottom - pad, t.clientY));
+
+        this.touchState.joyTouchId = t.identifier;
+        this.touchState.joyOriginX = originX;
+        this.touchState.joyOriginY = originY;
+        this.touchState.joyMaxRadius = Math.max(38, Math.min(54, baseRect.width * 0.42));
+
+        joyBase.style.transform = `translate3d(${(originX - restX).toFixed(1)}px, ${(originY - restY).toFixed(1)}px, 0)`;
+        joyBase.classList.add('active');
+        updateStick(t.clientX, t.clientY);
+      }, { passive: false });
+
+      joyZone.addEventListener('touchmove', (e) => {
+        if (this.touchState.joyTouchId === null) return;
+        const t = findTouchById(e.changedTouches, this.touchState.joyTouchId);
+        if (!t) return;
+        e.preventDefault();
+        e.stopPropagation();
+        if (this.state !== 'playing') {
+          releaseStick();
+          return;
+        }
+        updateStick(t.clientX, t.clientY);
+      }, { passive: false });
+
+      const onJoyEnd = (e) => {
+        if (this.touchState.joyTouchId === null) return;
+        if (!findTouchById(e.changedTouches, this.touchState.joyTouchId)) return;
+        e.preventDefault();
+        e.stopPropagation();
+        releaseStick();
+      };
+      joyZone.addEventListener('touchend', onJoyEnd, { passive: false });
+      joyZone.addEventListener('touchcancel', onJoyEnd, { passive: false });
+    }
+
+    // 2. 右下角「加速」按住按钮
+    if (btnBoost) {
+      btnBoost.addEventListener('touchstart', (e) => {
+        if (this.state !== 'playing') return;
+        this.touchState.lastTouchTime = performance.now();
+        e.preventDefault();
+        e.stopPropagation();
+        this.audio.unlock();
+        if (this.touchState.boostTouchId !== null) return;
+        const t = e.changedTouches[0];
+        if (!t) return;
+        this.touchState.boostTouchId = t.identifier;
+        this.input.touchBoost = true;
+        btnBoost.classList.add('pressed');
+      }, { passive: false });
+
+      const onBoostEnd = (e) => {
+        if (this.touchState.boostTouchId === null) return;
+        if (!findTouchById(e.changedTouches, this.touchState.boostTouchId)) return;
+        e.preventDefault();
+        e.stopPropagation();
+        this.touchState.boostTouchId = null;
+        this.input.touchBoost = false;
+        btnBoost.classList.remove('pressed');
+      };
+      btnBoost.addEventListener('touchend', onBoostEnd, { passive: false });
+      btnBoost.addEventListener('touchcancel', onBoostEnd, { passive: false });
+    }
+
+    // 3. 右下角「跳跃」按钮（支持空中预输入 jumpBuffer）
+    if (btnJump) {
+      btnJump.addEventListener('touchstart', (e) => {
+        if (this.state !== 'playing') return;
+        this.touchState.lastTouchTime = performance.now();
+        e.preventDefault();
+        e.stopPropagation();
+        this.audio.unlock();
+        const t = e.changedTouches[0];
+        if (t && this.touchState.jumpTouchId === null) {
+          this.touchState.jumpTouchId = t.identifier;
+        }
+        btnJump.classList.add('pressed');
+        this.player.requestJump();
+      }, { passive: false });
+
+      const onJumpEnd = (e) => {
+        if (this.touchState.jumpTouchId === null) return;
+        if (!findTouchById(e.changedTouches, this.touchState.jumpTouchId)) return;
+        e.preventDefault();
+        e.stopPropagation();
+        this.touchState.jumpTouchId = null;
+        btnJump.classList.remove('pressed');
+      };
+      btnJump.addEventListener('touchend', onJumpEnd, { passive: false });
+      btnJump.addEventListener('touchcancel', onJumpEnd, { passive: false });
+    }
+
+    // 4. 画布单指滑屏 360° 转视角 + 双指捏合缩放镜头
+    const getPinchDist = () => {
+      const pts = Array.from(this.touchState.camTouches.values());
+      if (pts.length < 2) return 0;
+      return Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+    };
+
+    this.canvas.addEventListener('touchstart', (e) => {
+      this.touchState.lastTouchTime = performance.now();
+      if (this.state !== 'playing') return;
+      e.preventDefault();
+      this.audio.unlock();
+
+      const ts = this.touchState;
+      for (let i = 0; i < e.changedTouches.length; i++) {
+        const t = e.changedTouches[i];
+        if (t.identifier === ts.joyTouchId || t.identifier === ts.boostTouchId || t.identifier === ts.jumpTouchId) {
+          continue;
+        }
+        if (ts.camTouches.size < 2) {
+          ts.camTouches.set(t.identifier, { x: t.clientX, y: t.clientY });
+        }
+      }
+
+      if (ts.camTouches.size >= 1) {
+        this.isDraggingCam = true;
+        this.autoFollowIdle = 0;
+      }
+      if (ts.camTouches.size === 2) {
+        ts.pinchLastDist = getPinchDist();
+      }
+    }, { passive: false });
+
+    this.canvas.addEventListener('touchmove', (e) => {
+      const ts = this.touchState;
+      if (this.state !== 'playing' || ts.camTouches.size === 0) return;
+      e.preventDefault();
+
+      if (ts.camTouches.size === 1) {
+        for (let i = 0; i < e.changedTouches.length; i++) {
+          const t = e.changedTouches[i];
+          const prev = ts.camTouches.get(t.identifier);
+          if (!prev) continue;
+          const dx = t.clientX - prev.x;
+          const dy = t.clientY - prev.y;
+          prev.x = t.clientX;
+          prev.y = t.clientY;
+
+          this.camYaw -= dx * 0.0074;
+          this.camPitch = Math.max(this.minPitch, Math.min(this.maxPitch, this.camPitch + dy * 0.0056));
+          this.autoFollowIdle = 0;
+        }
+      } else if (ts.camTouches.size === 2) {
+        for (let i = 0; i < e.changedTouches.length; i++) {
+          const t = e.changedTouches[i];
+          const prev = ts.camTouches.get(t.identifier);
+          if (prev) {
+            prev.x = t.clientX;
+            prev.y = t.clientY;
+          }
+        }
+        const curDist = getPinchDist();
+        if (ts.pinchLastDist > 0 && curDist > 0) {
+          const delta = curDist - ts.pinchLastDist;
+          this.camDist = Math.max(this.minDist, Math.min(this.maxDist, this.camDist - delta * 0.011));
+        }
+        ts.pinchLastDist = curDist;
+        this.autoFollowIdle = 0;
+      }
+    }, { passive: false });
+
+    const onCanvasTouchEnd = (e) => {
+      const ts = this.touchState;
+      for (let i = 0; i < e.changedTouches.length; i++) {
+        ts.camTouches.delete(e.changedTouches[i].identifier);
+      }
+      if (ts.camTouches.size < 2) {
+        ts.pinchLastDist = 0;
+      }
+      if (ts.camTouches.size === 0) {
+        this.isDraggingCam = false;
+      }
+    };
+    this.canvas.addEventListener('touchend', onCanvasTouchEnd, { passive: true });
+    this.canvas.addEventListener('touchcancel', onCanvasTouchEnd, { passive: true });
   }
 
   startNewRun() {
     if (document.activeElement && typeof document.activeElement.blur === 'function') {
       document.activeElement.blur();
     }
+    this._resetAllInputs();
     this.audio.unlock();
     this.audio.crumbCombo = 0;
     this.audio.lastCrumbTime = 0;
@@ -273,14 +656,17 @@ window.CheeseCourier.GameApp = class GameApp {
 
     this.camYaw = this.player.yaw;
     this.camPitch = 0.21;
-    this.camDist = 3.05;
+    this.camDist = this._getDefaultCamDist();
     this.effectiveDist = this.camDist;
     this.autoFollowIdle = 0;
     this._snapCameraToPlayer();
 
     this.state = 'playing';
     this.ui.showScreen('playing');
-    this.ui.showToast('tut_start', '🧀 开始配送！', 'WASD/方向键 随视角移动 · 鼠标拖拽或 Q/E 360°转视角 · 空格跳跃', 4.6);
+    const startHint = this.isTouchMode
+      ? '左手摇杆随视角移动 · 单指滑屏 360° 转视角 · 右下键跳跃与加速'
+      : 'WASD/方向键 随视角移动 · 鼠标拖拽或 Q/E 360°转视角 · 空格跳跃';
+    this.ui.showToast('tut_start', '🧀 开始配送！', startHint, 4.6);
     this._syncHud();
   }
 
@@ -288,6 +674,7 @@ window.CheeseCourier.GameApp = class GameApp {
     if (document.activeElement && typeof document.activeElement.blur === 'function') {
       document.activeElement.blur();
     }
+    this._resetAllInputs();
     this.audio.unlock();
     // 复活恢复满 3 格保底防卡关，但不重置 totalHitsTaken / minIntegrityReached（杜绝自杀洗血刷 3 星！）
     this.player.resetTo(this.currentCheckpoint, false);
@@ -306,8 +693,7 @@ window.CheeseCourier.GameApp = class GameApp {
   togglePause() {
     if (this.state === 'playing') {
       this.state = 'paused';
-      this.isDraggingCam = false;
-      this.canvas.classList.remove('dragging');
+      this._resetAllInputs();
       this.audio.updateRoll(0, false);
       this.ui.showScreen('pause'); // showScreen 会同步隐藏底部 toast 横幅
     } else if (this.state === 'paused') {
@@ -320,8 +706,7 @@ window.CheeseCourier.GameApp = class GameApp {
   _triggerFail(reason, isTimeout = false) {
     if (this.state !== 'playing') return;
     this.state = 'fail';
-    this.isDraggingCam = false;
-    this.canvas.classList.remove('dragging');
+    this._resetAllInputs();
     this.player.invulnTimer = 0;
     this.player.root.visible = true;
     this.audio.playFail();
@@ -332,8 +717,7 @@ window.CheeseCourier.GameApp = class GameApp {
   _triggerVictory() {
     if (this.state !== 'playing') return;
     this.state = 'victory_cinematic';
-    this.isDraggingCam = false;
-    this.canvas.classList.remove('dragging');
+    this._resetAllInputs();
     this.player.invulnTimer = 0;
     this.player.trapBoingTimer = 0;
     this.player.root.visible = true;
@@ -434,10 +818,11 @@ window.CheeseCourier.GameApp = class GameApp {
       const t = this.worldTime * 0.35;
       const p = this.player.pos;
       const angle = 0.55 + Math.sin(t) * 0.48;
+      const startDist = this.camera.aspect < 1 ? 3.15 : 2.55;
       this.camPos.set(
-        p.x + Math.sin(angle) * 2.55,
+        p.x + Math.sin(angle) * startDist,
         p.y + 1.05 + Math.cos(t * 0.8) * 0.12,
-        p.z + Math.cos(angle) * 2.55
+        p.z + Math.cos(angle) * startDist
       );
       this.camLook.set(p.x - 0.15, p.y + 0.45, p.z - 1.2);
       this.camera.position.copy(this.camPos);
@@ -470,8 +855,9 @@ window.CheeseCourier.GameApp = class GameApp {
       this.autoFollowIdle = 0;
     }
 
-    // 2. 松开鼠标拖拽且连续前进超过 1.5s 后，非常柔和地自动缓回跟随（绝不抢手感）
-    if (!this.isDraggingCam && camKeyTurn === 0 && this.input.forward && !this.input.backward) {
+    // 2. 松开鼠标/触屏拖拽且连续前进超过 1.5s 后，非常柔和地自动缓回跟随（绝不抢手感）
+    const movingForward = (this.input.forward && !this.input.backward) || (this.input.moveY > 0.35);
+    if (!this.isDraggingCam && camKeyTurn === 0 && movingForward) {
       this.autoFollowIdle += dt;
       if (this.autoFollowIdle > 1.5) {
         let diff = this.player.yaw - this.camYaw;
@@ -479,7 +865,7 @@ window.CheeseCourier.GameApp = class GameApp {
         while (diff < -Math.PI) diff += Math.PI * 2;
         this.camYaw += diff * Math.min(1, dt * 1.15);
       }
-    } else if (!this.input.forward) {
+    } else if (!movingForward) {
       this.autoFollowIdle = 0;
     }
 
@@ -505,8 +891,9 @@ window.CheeseCourier.GameApp = class GameApp {
     );
     this.camLook.lerp(lookTarget, Math.min(1, dt * 12));
 
-    // Shift 加速动态拉宽 FOV
-    const targetFov = this.player.isBoosting ? 67 : 60;
+    // Shift / 加速键 动态拉宽 FOV（基于当前横竖屏自适应基础 FOV）
+    const baseFov = this._getBaseFov();
+    const targetFov = this.player.isBoosting ? baseFov + 7 : baseFov;
     if (Math.abs(this.camera.fov - targetFov) > 0.05) {
       this.camera.fov += (targetFov - this.camera.fov) * Math.min(1, dt * 8);
       this.camera.updateProjectionMatrix();
@@ -524,7 +911,8 @@ window.CheeseCourier.GameApp = class GameApp {
       if (this.shownTutorials.has(t.id)) continue;
       if (pz >= t.zMin && pz <= t.zMax) {
         this.shownTutorials.add(t.id);
-        this.ui.showToast(`tut_${t.id}`, t.title, t.text, 4.4);
+        const msg = (this.isTouchMode && t.touchText) ? t.touchText : t.text;
+        this.ui.showToast(`tut_${t.id}`, t.title, msg, 4.4);
         break;
       }
     }
@@ -539,6 +927,7 @@ window.CheeseCourier.GameApp = class GameApp {
       integrity: this.player.integrity,
       maxIntegrity: this.player.maxIntegrity,
       boostEnergy: this.player.boostEnergy,
+      boostCooldown: this.player.boostCooldown,
       fps: this.fpsCurrent
     });
   }
