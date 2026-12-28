@@ -84,15 +84,91 @@
     <div id="toast-text">WASD 随视角滚动 · 鼠标拖拽或 Q/E 旋转 360° 视角</div>
   </div>
 
-  <!-- 开始画面 -->
-  <section id="screen-start" class="overlay-screen">
-    <div class="modal-card">
-      <span class="game-badge">第 1 关 · 深夜巨人厨房</span>
-      <div class="landscape-tip">📱 已自动切为横屏模式 · 横握手机游玩更顺手</div>
-      <h1 class="modal-title">奶酪快递</h1>
-      <p class="modal-subtitle">
-        Cheese Courier — 化身微小快递鼠踩着大奶酪轮闯入巨人厨房，避开重重厨具障碍，把奶酪安全滚进墙角暖光老鼠洞！
-      </p>
+  <!-- 待开始大厅画面（顶部游戏名 + 中间通透 3D 小鼠舞台 + 底部开始/排行榜/操作指南） -->
+  <section id="screen-start" class="title-screen">
+    <div class="title-top-bar">
+      <div class="title-top-left">
+        <span class="game-badge title-level-badge">第 1 关 · 深夜巨人厨房</span>
+        <span class="landscape-tip">📱 自动横屏 · 横握顺手</span>
+      </div>
+      <div class="title-top-right">
+        <button id="btn-title-profile" class="title-chip-btn" type="button" title="修改排行榜昵称">
+          <span>🐭</span>
+          <span id="title-player-name">奶香快递鼠</span>
+          <span class="title-chip-edit">✎</span>
+        </button>
+        <button id="btn-mute-title" class="title-chip-btn title-icon-only" type="button" title="开关音效" aria-label="开关音效">🔊</button>
+      </div>
+    </div>
+
+    <header class="title-hero">
+      <h1 class="hero-logo">
+        <span class="hero-logo-cheese" aria-hidden="true">🧀</span>
+        <span class="hero-logo-text">奶酪快递</span>
+      </h1>
+      <div class="hero-sub">CHEESE COURIER</div>
+    </header>
+
+    <footer class="title-bottom-dock">
+      <div id="title-best-bar" class="title-best-bar">踩着大奶酪轮闯入巨人厨房，安全滚进暖光老鼠洞！</div>
+      <div class="title-actions">
+        <button id="btn-open-leaderboard" class="btn-dock-side" type="button">
+          <span class="dock-btn-icon">🏆</span>
+          <span>排行榜</span>
+        </button>
+        <button id="btn-start" class="btn-primary btn-dock-play" type="button">开始游戏 🧀</button>
+        <button id="btn-open-controls" class="btn-dock-side" type="button">
+          <span class="dock-btn-icon">📖</span>
+          <span>操作指南</span>
+        </button>
+      </div>
+    </footer>
+  </section>
+
+  <!-- 排行榜弹窗（支持在线全服实时榜 + 本地兜底） -->
+  <section id="modal-leaderboard" class="overlay-screen sub-modal hidden" role="dialog" aria-modal="true" aria-labelledby="lb-title">
+    <div class="modal-card modal-leaderboard-card">
+      <div class="lb-header">
+        <div class="lb-title-wrap">
+          <h2 id="lb-title" class="lb-title">🏆 全服排行榜</h2>
+          <span id="lb-mode-badge" class="lb-mode-badge">加载中…</span>
+        </div>
+        <div class="lb-header-btns">
+          <button id="btn-lb-refresh" class="lb-tool-btn" type="button" title="刷新榜单" aria-label="刷新榜单">🔄</button>
+          <button id="btn-lb-close" class="lb-tool-btn" type="button" title="关闭" aria-label="关闭">✕</button>
+        </div>
+      </div>
+
+      <div class="lb-profile-bar">
+        <div class="lb-profile-info">
+          <span class="lb-profile-label">我的昵称</span>
+          <strong id="lb-player-name" class="lb-profile-name">奶香快递鼠</strong>
+          <span id="lb-my-summary" class="lb-my-summary">暂无通关记录</span>
+        </div>
+        <button id="btn-lb-edit-name" class="lb-mini-btn" type="button">修改昵称</button>
+      </div>
+
+      <form id="lb-name-form" class="lb-name-form hidden">
+        <input id="lb-name-input" class="lb-name-input" type="text" maxlength="12" placeholder="输入 1~12 字昵称" autocomplete="off" />
+        <button id="btn-lb-save-name" class="lb-mini-btn lb-mini-primary" type="submit">保存</button>
+        <button id="btn-lb-cancel-name" class="lb-mini-btn" type="button">取消</button>
+      </form>
+
+      <div id="lb-list" class="lb-list" aria-live="polite"></div>
+
+      <div id="lb-footer-note" class="lb-footer-note">按 星级 → 用时 → 面包屑 排行 · 每人保留个人最佳成绩</div>
+    </div>
+  </section>
+
+  <!-- 操作指南与星级说明弹窗 -->
+  <section id="modal-controls" class="overlay-screen sub-modal hidden" role="dialog" aria-modal="true" aria-labelledby="ctrl-modal-title">
+    <div class="modal-card modal-controls-card">
+      <div class="lb-header">
+        <div class="lb-title-wrap">
+          <h2 id="ctrl-modal-title" class="lb-title">📖 操作指南</h2>
+        </div>
+        <button id="btn-controls-close" class="lb-tool-btn" type="button" title="关闭" aria-label="关闭">✕</button>
+      </div>
 
       <div class="controls-grid controls-desktop">
         <div class="ctrl-item">
@@ -132,7 +208,11 @@
         </div>
       </div>
 
-      <button id="btn-start" class="btn-primary" type="button">开始配送 🧀</button>
+      <div class="ctrl-star-tip">
+        <span>⭐ 3 星条件：</span>≤ 65 秒送达 · 收集 ≥ 18 颗面包屑 · 奶酪完整度 ≥ 2 格
+      </div>
+
+      <button id="btn-controls-ok" class="btn-primary" type="button">知道了</button>
     </div>
   </section>
 
@@ -144,9 +224,14 @@
       <p class="modal-subtitle">小老鼠稳稳踩在奶酪顶上等你回来<span class="kbd-hint">，按 Esc 可随时继续</span>。</p>
       <div class="btn-stack">
         <button id="btn-resume" class="btn-primary" type="button">继续配送<span class="kbd-hint"> (Esc)</span></button>
-        <button id="btn-pause-checkpoint" class="btn-secondary" type="button">回到最近检查点</button>
-        <button id="btn-pause-restart" class="btn-secondary" type="button">重新开始本关<span class="kbd-hint"> (R)</span></button>
-        <button id="btn-mute-pause" class="btn-secondary" type="button">静音</button>
+        <div class="btn-row">
+          <button id="btn-pause-checkpoint" class="btn-secondary" type="button">回到检查点</button>
+          <button id="btn-pause-restart" class="btn-secondary" type="button">重开本关<span class="kbd-hint"> (R)</span></button>
+        </div>
+        <div class="btn-row">
+          <button id="btn-mute-pause" class="btn-secondary" type="button">静音</button>
+          <button id="btn-pause-home" class="btn-secondary" type="button">返回主页</button>
+        </div>
       </div>
     </div>
   </section>
@@ -159,7 +244,10 @@
       <p id="fail-checkpoint-note" class="modal-subtitle">复活位置：起点 · 橱柜台面</p>
       <div class="btn-stack">
         <button id="btn-fail-checkpoint" class="btn-primary" type="button">从检查点继续<span class="kbd-hint"> (空格)</span></button>
-        <button id="btn-fail-restart" class="btn-secondary" type="button">从头再来一次<span class="kbd-hint"> (R)</span></button>
+        <div class="btn-row">
+          <button id="btn-fail-restart" class="btn-secondary" type="button">从头再来<span class="kbd-hint"> (R)</span></button>
+          <button id="btn-fail-home" class="btn-secondary" type="button">返回主页</button>
+        </div>
       </div>
     </div>
   </section>
@@ -170,6 +258,7 @@
       <span class="game-badge">配送成功！</span>
       <div id="victory-stars" class="stars-row" aria-label="星级评价"></div>
       <h2 id="victory-rank" class="modal-title" style="font-size:26px;">传奇奶酪杂技大师！</h2>
+      <div id="vic-rank-status" class="vic-rank-status">正在同步排行榜成绩…</div>
 
       <div class="stats-grid">
         <div class="stat-box">
@@ -188,7 +277,13 @@
 
       <ul id="vic-checklist" class="checklist"></ul>
 
-      <button id="btn-victory-retry" class="btn-primary" type="button">再来一次 🧀</button>
+      <div class="btn-stack" style="margin-top: 10px;">
+        <button id="btn-victory-retry" class="btn-primary" type="button">再来一次 🧀</button>
+        <div class="btn-row">
+          <button id="btn-victory-leaderboard" class="btn-secondary" type="button">🏆 查看排行榜</button>
+          <button id="btn-victory-home" class="btn-secondary" type="button">返回主页</button>
+        </div>
+      </div>
     </div>
   </section>
   </div>
@@ -201,6 +296,7 @@
   <script src="js/scene.js"></script>
   <script src="js/player.js"></script>
   <script src="js/obstacles.js"></script>
+  <script src="js/leaderboard.js"></script>
   <script src="js/ui.js"></script>
   <script src="js/main.js"></script>
 </body>

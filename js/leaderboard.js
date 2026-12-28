@@ -1,0 +1,348 @@
+/* global CheeseCourier */
+window.CheeseCourier = window.CheeseCourier || {};
+
+/**
+ * 排行榜服务模块（支持 Supabase 在线全服实时排行榜 + 无缝本地兜底）
+ *
+ * 接入 Supabase 步骤：
+ * 1. 在 Supabase 控制台 SQL Editor 运行仓库根目录的 supabase_setup.sql
+ * 2. 将项目的 Project URL 与 Publishable/Anon Key 填入下方 SUPABASE_CONFIG
+ */
+window.CheeseCourier.SUPABASE_CONFIG = {
+  url: 'https://cmtlhwjnnqqumnjbwowt.supabase.co',
+  anonKey: 'sb_publishable_CsChk72EREdIo3dM8Y4ucw_ZSzv699I',
+  table: 'leaderboard_scores',
+  rpcSubmit: 'submit_score'
+};
+
+window.CheeseCourier.LeaderboardService = class LeaderboardService {
+  constructor() {
+    this.storageKeys = {
+      clientId: 'cheese_courier_client_id_v1',
+      playerName: 'cheese_courier_player_name_v1',
+      localScores: 'cheese_courier_local_scores_v1',
+      personalBest: 'cheese_courier_personal_best_v1'
+    };
+
+    this.clientId = this._loadOrCreateClientId();
+    this.playerName = this._loadOrCreatePlayerName();
+    this.lastOnlineError = '';
+  }
+
+  isOnlineEnabled() {
+    const cfg = window.CheeseCourier.SUPABASE_CONFIG;
+    return !!(cfg && cfg.url && cfg.anonKey);
+  }
+
+  _loadOrCreateClientId() {
+    try {
+      let id = localStorage.getItem(this.storageKeys.clientId);
+      if (id && id.length >= 8) return id;
+      const rand = () => Math.random().toString(36).slice(2, 10);
+      id = `cc_${Date.now().toString(36)}_${rand()}${rand()}`.slice(0, 32);
+      localStorage.setItem(this.storageKeys.clientId, id);
+      return id;
+    } catch (_) {
+      return `cc_mem_${Math.random().toString(36).slice(2, 12)}`;
+    }
+  }
+
+  _loadOrCreatePlayerName() {
+    try {
+      const saved = localStorage.getItem(this.storageKeys.playerName);
+      if (saved && saved.trim()) return this.sanitizeName(saved);
+    } catch (_) {
+      // ignore storage errors
+    }
+    const adjectives = ['奶香', '焦糖', '黄油', '芝士', '酥脆', '月光', '闪电', '棉花糖'];
+    const nouns = ['快递鼠', '小仓鼠', '滚轮侠', '大厨鼠', '干饭鼠', '夜行鼠'];
+    const adj = adjectives[Math.floor(Math.random() * adjectives.length)];
+    const noun = nouns[Math.floor(Math.random() * nouns.length)];
+    const num = Math.floor(10 + Math.random() * 89);
+    const name = `${adj}${noun}${num}`;
+    this.setPlayerName(name);
+    return name;
+  }
+
+  sanitizeName(raw) {
+    const cleaned = String(raw || '')
+      .replace(/[\r\n\t<>]/g, '')
+      .trim()
+      .slice(0, 12);
+    return cleaned || '神秘快递鼠';
+  }
+
+  getPlayerName() {
+    return this.playerName;
+  }
+
+  setPlayerName(raw) {
+    const name = this.sanitizeName(raw);
+    this.playerName = name;
+    try {
+      localStorage.setItem(this.storageKeys.playerName, name);
+      // 同步更新本地榜单与个人最佳里的展示昵称
+      const pb = this.getPersonalBest('level1');
+      if (pb) {
+        pb.player_name = name;
+        this._savePersonalBest('level1', pb);
+      }
+      const locals = this._loadLocalScores();
+      let changed = false;
+      for (let i = 0; i < locals.length; i++) {
+        if (locals[i].client_id === this.clientId) {
+          locals[i].player_name = name;
+          changed = true;
+        }
+      }
+      if (changed) this._saveLocalScores(locals);
+    } catch (_) {
+      // ignore storage errors
+    }
+    return name;
+  }
+
+  /**
+   * 比较两条成绩：返回值 > 0 表示 a 优于 b
+   * 规则：星级高优先 -> 用时短优先 -> 面包屑多优先 -> 失误少优先
+   */
+  compareScores(a, b) {
+    if (a.stars !== b.stars) return a.stars - b.stars;
+    if (a.elapsed_ms !== b.elapsed_ms) return b.elapsed_ms - a.elapsed_ms;
+    if (a.crumbs !== b.crumbs) return a.crumbs - b.crumbs;
+    return (b.total_hits || 0) - (a.total_hits || 0);
+  }
+
+  _sortScores(list) {
+    return list.slice().sort((a, b) => {
+      const cmp = this.compareScores(b, a);
+      if (cmp !== 0) return cmp;
+      return String(a.created_at || '').localeCompare(String(b.created_at || ''));
+    });
+  }
+
+  getPersonalBest(levelId = 'level1') {
+    try {
+      const raw = localStorage.getItem(this.storageKeys.personalBest);
+      if (!raw) return null;
+      const map = JSON.parse(raw);
+      return (map && map[levelId]) || null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  _savePersonalBest(levelId, record) {
+    try {
+      const raw = localStorage.getItem(this.storageKeys.personalBest);
+      const map = raw ? JSON.parse(raw) : {};
+      map[levelId] = record;
+      localStorage.setItem(this.storageKeys.personalBest, JSON.stringify(map));
+    } catch (_) {
+      // ignore
+    }
+  }
+
+  _loadLocalScores() {
+    try {
+      const raw = localStorage.getItem(this.storageKeys.localScores);
+      if (!raw) return [];
+      const arr = JSON.parse(raw);
+      return Array.isArray(arr) ? arr : [];
+    } catch (_) {
+      return [];
+    }
+  }
+
+  _saveLocalScores(arr) {
+    try {
+      localStorage.setItem(this.storageKeys.localScores, JSON.stringify(arr.slice(0, 30)));
+    } catch (_) {
+      // ignore
+    }
+  }
+
+  _upsertLocalScore(record) {
+    const pb = this.getPersonalBest(record.level_id);
+    const isNewBest = !pb || this.compareScores(record, pb) > 0;
+    if (isNewBest) {
+      this._savePersonalBest(record.level_id, record);
+    }
+
+    const list = this._loadLocalScores();
+    const idx = list.findIndex((item) => item.level_id === record.level_id && item.client_id === record.client_id);
+    if (idx === -1) {
+      list.push(record);
+    } else if (this.compareScores(record, list[idx]) > 0) {
+      list[idx] = record;
+    } else {
+      list[idx].player_name = record.player_name;
+    }
+    this._saveLocalScores(this._sortScores(list));
+    return { isNewBest };
+  }
+
+  async _fetchWithTimeout(url, options, timeoutMs = 8000) {
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+    try {
+      const res = await fetch(url, controller ? { ...options, signal: controller.signal } : options);
+      return res;
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+
+  /**
+   * 拉取排行榜（已配置 Supabase 时读取全服实时榜单，失败或未配置自动降级本地榜）
+   */
+  async fetchLeaderboard(levelId = 'level1', limit = 30) {
+    if (!this.isOnlineEnabled()) {
+      const localList = this._sortScores(
+        this._loadLocalScores().filter((r) => r.level_id === levelId)
+      ).slice(0, limit);
+      return {
+        mode: 'local_unconfigured',
+        entries: localList,
+        error: ''
+      };
+    }
+
+    const cfg = window.CheeseCourier.SUPABASE_CONFIG;
+    const baseUrl = cfg.url.replace(/\/+$/, '');
+    const query =
+      `${baseUrl}/rest/v1/${encodeURIComponent(cfg.table)}` +
+      `?select=client_id,player_name,stars,elapsed_ms,crumbs,effective_integrity,total_hits,device_type,updated_at` +
+      `&level_id=eq.${encodeURIComponent(levelId)}` +
+      `&order=stars.desc,elapsed_ms.asc,crumbs.desc,updated_at.asc` +
+      `&limit=${limit}`;
+
+    try {
+      const res = await this._fetchWithTimeout(query, {
+        method: 'GET',
+        headers: {
+          apikey: cfg.anonKey,
+          Authorization: `Bearer ${cfg.anonKey}`,
+          Accept: 'application/json'
+        }
+      });
+      if (!res.ok) {
+        throw new Error(`HTTP ${res.status}`);
+      }
+      const data = await res.json();
+      this.lastOnlineError = '';
+      return {
+        mode: 'online',
+        entries: Array.isArray(data) ? data : [],
+        error: ''
+      };
+    } catch (err) {
+      this.lastOnlineError = err && err.message ? err.message : '网络异常';
+      const localList = this._sortScores(
+        this._loadLocalScores().filter((r) => r.level_id === levelId)
+      ).slice(0, limit);
+      return {
+        mode: 'local_fallback',
+        entries: localList,
+        error: this.lastOnlineError
+      };
+    }
+  }
+
+  /**
+   * 提交通关成绩（本地立即保存 PB，在线模式调用 Supabase RPC 校验并更新个人最佳）
+   */
+  async submitScore({ levelId = 'level1', stars, elapsed, crumbs, integrity, totalHits, isTouch }) {
+    const record = {
+      level_id: levelId,
+      client_id: this.clientId,
+      player_name: this.playerName,
+      stars: Math.max(1, Math.min(3, Math.round(stars))),
+      elapsed_ms: Math.max(1000, Math.round(elapsed * 1000)),
+      crumbs: Math.max(0, Math.round(crumbs)),
+      effective_integrity: Math.max(0, Math.round(integrity)),
+      total_hits: Math.max(0, Math.round(totalHits)),
+      device_type: isTouch ? 'mobile' : 'desktop',
+      updated_at: new Date().toISOString()
+    };
+
+    const localRes = this._upsertLocalScore(record);
+
+    if (!this.isOnlineEnabled()) {
+      return {
+        mode: 'local_unconfigured',
+        synced: false,
+        isNewBest: localRes.isNewBest,
+        record
+      };
+    }
+
+    const cfg = window.CheeseCourier.SUPABASE_CONFIG;
+    const baseUrl = cfg.url.replace(/\/+$/, '');
+    const rpcUrl = `${baseUrl}/rest/v1/rpc/${encodeURIComponent(cfg.rpcSubmit)}`;
+
+    try {
+      const res = await this._fetchWithTimeout(rpcUrl, {
+        method: 'POST',
+        headers: {
+          apikey: cfg.anonKey,
+          Authorization: `Bearer ${cfg.anonKey}`,
+          'Content-Type': 'application/json',
+          Accept: 'application/json'
+        },
+        body: JSON.stringify({
+          p_client_id: record.client_id,
+          p_player_name: record.player_name,
+          p_level_id: record.level_id,
+          p_stars: record.stars,
+          p_elapsed_ms: record.elapsed_ms,
+          p_crumbs: record.crumbs,
+          p_integrity: record.effective_integrity,
+          p_hits: record.total_hits,
+          p_device: record.device_type
+        })
+      });
+      if (!res.ok) {
+        throw new Error(`HTTP ${res.status}`);
+      }
+      const payload = await res.json();
+      const row = Array.isArray(payload) ? payload[0] : payload;
+      this.lastOnlineError = '';
+      return {
+        mode: 'online',
+        synced: true,
+        isNewBest: row && typeof row.is_new_best === 'boolean' ? row.is_new_best : localRes.isNewBest,
+        rank: row && typeof row.rank === 'number' ? row.rank : null,
+        record
+      };
+    } catch (err) {
+      this.lastOnlineError = err && err.message ? err.message : '网络异常';
+      return {
+        mode: 'local_fallback',
+        synced: false,
+        isNewBest: localRes.isNewBest,
+        error: this.lastOnlineError,
+        record
+      };
+    }
+  }
+
+  /**
+   * 仅同步改名到云端（如果该玩家已有上榜成绩）
+   */
+  async syncRenamedPlayer(levelId = 'level1') {
+    if (!this.isOnlineEnabled()) return false;
+    const pb = this.getPersonalBest(levelId);
+    if (!pb) return false;
+    const res = await this.submitScore({
+      levelId,
+      stars: pb.stars,
+      elapsed: pb.elapsed_ms / 1000,
+      crumbs: pb.crumbs,
+      integrity: pb.effective_integrity,
+      totalHits: pb.total_hits || 0,
+      isTouch: pb.device_type === 'mobile'
+    });
+    return !!res.synced;
+  }
+};

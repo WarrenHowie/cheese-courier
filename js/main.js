@@ -196,8 +196,10 @@ window.CheeseCourier.GameApp = class GameApp {
     const vw = Math.max(1, window.innerWidth);
     const vh = Math.max(1, window.innerHeight);
 
-    // 触控设备处于竖屏（含开启系统竖屏锁定）时，自动启用 90° 旋转横屏舞台
-    const shouldRotate = this.isTouchMode && vw < vh;
+    // 输入昵称弹出手机软键盘时冻结当前旋转态，避免软键盘压缩可视高度导致屏幕突然翻转
+    const activeEl = document.activeElement;
+    const isTyping = !!(activeEl && (activeEl.tagName === 'INPUT' || activeEl.tagName === 'TEXTAREA'));
+    const shouldRotate = isTyping ? this.isRotatedLandscape : (this.isTouchMode && vw < vh);
     const prevRotated = this.isRotatedLandscape;
     this.isRotatedLandscape = shouldRotate;
 
@@ -273,6 +275,7 @@ window.CheeseCourier.GameApp = class GameApp {
   _initWorld() {
     const perfOpts = { mobile: this.isMobilePerf };
     this.audio = new window.CheeseCourier.AudioEngine();
+    this.leaderboard = new window.CheeseCourier.LeaderboardService();
     this.kitchen = new window.CheeseCourier.KitchenScene(this.scene, this.level, perfOpts);
     this.effects = new window.CheeseCourier.EffectsManager(this.scene, perfOpts);
     this.effects.initGoalStars(this.level.goal);
@@ -286,14 +289,81 @@ window.CheeseCourier.GameApp = class GameApp {
       onTogglePause: () => this.togglePause(),
       onRespawnCheckpoint: () => this.respawnFromCheckpoint(),
       onRestartFull: () => this.startNewRun(),
-      onToggleMute: () => this.audio.toggleMute()
+      onReturnHome: () => this.returnToTitle(),
+      onToggleMute: () => this.audio.toggleMute(),
+      onOpenLeaderboard: (editName) => this.openLeaderboard(editName),
+      onRefreshLeaderboard: () => this.refreshLeaderboard(),
+      onSavePlayerName: (rawName) => this.savePlayerName(rawName)
     });
+    this.ui.syncPlayerProfile(
+      this.leaderboard.getPlayerName(),
+      this.leaderboard.getPersonalBest(this.level.id)
+    );
+  }
+
+  async openLeaderboard(focusNameEditor = false) {
+    this.ui.syncPlayerProfile(
+      this.leaderboard.getPlayerName(),
+      this.leaderboard.getPersonalBest(this.level.id)
+    );
+    this.ui.openLeaderboardModal(focusNameEditor);
+    await this.refreshLeaderboard();
+  }
+
+  async refreshLeaderboard() {
+    this.ui.setLeaderboardLoading();
+    const res = await this.leaderboard.fetchLeaderboard(this.level.id, 30);
+    this.ui.renderLeaderboard({
+      mode: res.mode,
+      entries: res.entries,
+      myClientId: this.leaderboard.clientId,
+      error: res.error
+    });
+  }
+
+  async savePlayerName(rawName) {
+    const cleanName = this.leaderboard.setPlayerName(rawName);
+    this.ui.syncPlayerProfile(cleanName, this.leaderboard.getPersonalBest(this.level.id));
+    await this.leaderboard.syncRenamedPlayer(this.level.id);
+    if (!this.ui.modalLeaderboard.classList.contains('hidden')) {
+      await this.refreshLeaderboard();
+    }
+  }
+
+  returnToTitle() {
+    this._resetAllInputs();
+    this.audio.updateRoll(0, false);
+    this.effects.clearTransient();
+    this.obstacles.resetAll();
+    this.player.resetTo(this.level.spawn, false);
+    this.state = 'start';
+    this.ui.syncPlayerProfile(
+      this.leaderboard.getPlayerName(),
+      this.leaderboard.getPersonalBest(this.level.id)
+    );
+    this.ui.showScreen('start');
   }
 
   _bindInputs() {
     // 1. 键盘操控（含 Q / E 自由旋转视角）
     window.addEventListener('keydown', (e) => {
+      // 正在输入框修改昵称时放行全部按键，避免误触开始/重开/跳跃快捷键
+      const activeEl = document.activeElement;
+      if (activeEl && (activeEl.tagName === 'INPUT' || activeEl.tagName === 'TEXTAREA')) {
+        if (e.code === 'Escape') {
+          this.ui.toggleNameEditor(false);
+        }
+        return;
+      }
+
       const code = e.code;
+      if (code === 'Escape' && this.ui.hasOpenSubModal()) {
+        this.ui.closeSubModals();
+        return;
+      }
+      if (this.ui.hasOpenSubModal()) {
+        return;
+      }
       if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(code)) {
         e.preventDefault();
       }
@@ -902,17 +972,17 @@ window.CheeseCourier.GameApp = class GameApp {
 
   _updateCamera(dt) {
     if (this.state === 'start') {
-      // 开始画面：温暖近景轻柔环绕展示超萌 Q 版小鼠、瑞士奶酪轮与后方巨人厨房！
-      const t = this.worldTime * 0.35;
+      // 待开始大厅构图：让踩着瑞士奶酪轮的 Q 版小鼠稳稳位于画面 C 位，同时完整展示暖光深夜巨人厨房！
+      const t = this.worldTime * 0.34;
       const p = this.player.pos;
-      const angle = 0.55 + Math.sin(t) * 0.48;
-      const startDist = this.camera.aspect < 1 ? 3.15 : 2.55;
+      const angle = 0.88 + Math.sin(t) * 0.42;
+      const startDist = this.camera.aspect < 1 ? 3.2 : 2.68;
       this.camPos.set(
         p.x + Math.sin(angle) * startDist,
-        p.y + 1.05 + Math.cos(t * 0.8) * 0.12,
+        p.y + 0.96 + Math.cos(t * 0.75) * 0.1,
         p.z + Math.cos(angle) * startDist
       );
-      this.camLook.set(p.x - 0.15, p.y + 0.45, p.z - 1.2);
+      this.camLook.set(p.x - 0.1, p.y + 0.44, p.z - 0.45);
       this.camera.position.copy(this.camPos);
       this.camera.lookAt(this.camLook);
       return;
@@ -1113,6 +1183,13 @@ window.CheeseCourier.GameApp = class GameApp {
           maxIntegrity: this.player.maxIntegrity,
           rules: this.level.starThresholds
         });
+        this._submitVictoryScore({
+          stars,
+          elapsed: this.elapsed,
+          crumbs: this.crumbsCollected,
+          integrity: effectiveIntegrity,
+          totalHits: this.totalHitsTaken
+        });
       }
     } else if (this.state === 'start') {
       this.player.wheelSpinX -= 0.55 * dt;
@@ -1123,6 +1200,38 @@ window.CheeseCourier.GameApp = class GameApp {
 
     this._updateCamera(dt);
     this.renderer.render(this.scene, this.camera);
+  }
+
+  async _submitVictoryScore({ stars, elapsed, crumbs, integrity, totalHits }) {
+    this.ui.setVictoryRankStatus(
+      this.leaderboard.isOnlineEnabled() ? '☁️ 正在同步全服排行榜…' : '正在保存本局纪录…'
+    );
+    const res = await this.leaderboard.submitScore({
+      levelId: this.level.id,
+      stars,
+      elapsed,
+      crumbs,
+      integrity,
+      totalHits,
+      isTouch: this.isTouchMode
+    });
+    this.ui.syncPlayerProfile(
+      this.leaderboard.getPlayerName(),
+      this.leaderboard.getPersonalBest(this.level.id)
+    );
+
+    if (res.mode === 'online' && res.synced) {
+      const rankPart = res.rank ? ` · 当前全服第 ${res.rank} 名` : '';
+      this.ui.setVictoryRankStatus(
+        res.isNewBest ? `🏆 刷新个人最佳并已上全服榜${rankPart}！` : `☁️ 成绩已同步${rankPart}`
+      );
+    } else if (res.mode === 'local_fallback') {
+      this.ui.setVictoryRankStatus('📱 云端暂不可达，已为你保存在本机纪录');
+    } else {
+      this.ui.setVictoryRankStatus(
+        res.isNewBest ? '🎉 刷新本机最佳纪录！（接入 Supabase 后开启全服同步）' : '✓ 已记录本机成绩'
+      );
+    }
   }
 };
 

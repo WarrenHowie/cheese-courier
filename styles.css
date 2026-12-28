@@ -991,3 +991,660 @@ body.compact-landscape .checklist {
   font-size: 11px;
   gap: 3px;
 }
+
+/* =========================================================
+ * 待开始大厅（顶部游戏名 + 中间通透 3D 展示 + 底部开始/排行/指南）
+ * ========================================================= */
+.title-screen {
+  position: absolute;
+  inset: 0;
+  z-index: 25;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: center;
+  pointer-events: none;
+  padding:
+    calc(var(--safe-top) + 18px)
+    calc(var(--safe-right) + 22px)
+    calc(var(--safe-bottom) + 24px)
+    calc(var(--safe-left) + 22px);
+  background: linear-gradient(
+    180deg,
+    rgba(12, 16, 28, 0.72) 0%,
+    rgba(12, 16, 28, 0.14) 28%,
+    rgba(12, 16, 28, 0.04) 55%,
+    rgba(12, 16, 28, 0.78) 100%
+  );
+}
+
+.title-top-bar {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  pointer-events: auto;
+  z-index: 2;
+}
+
+.title-top-left,
+.title-top-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.title-level-badge {
+  margin-bottom: 0;
+}
+
+.title-top-left .landscape-tip {
+  margin: 0;
+}
+
+.title-chip-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border-radius: 999px;
+  padding: 6px 12px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #fff3d6;
+  background: rgba(24, 20, 28, 0.78);
+  border: 1px solid rgba(255, 218, 138, 0.34);
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: transform 0.12s ease, background 0.15s ease, border-color 0.15s ease;
+}
+
+.title-chip-btn:hover {
+  background: rgba(46, 36, 34, 0.9);
+  border-color: rgba(255, 224, 146, 0.62);
+}
+
+.title-chip-btn:active {
+  transform: scale(0.95);
+}
+
+.title-chip-edit {
+  font-size: 11px;
+  opacity: 0.75;
+}
+
+.title-icon-only {
+  min-width: 36px;
+  min-height: 34px;
+  padding: 0 10px;
+  justify-content: center;
+}
+
+.title-hero {
+  position: absolute;
+  top: calc(var(--safe-top) + 48px);
+  left: 50%;
+  transform: translateX(-50%);
+  text-align: center;
+  pointer-events: none;
+  width: min(92%, 560px);
+}
+
+.hero-logo {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  font-size: clamp(34px, 6vw, 56px);
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  line-height: 1.08;
+  filter: drop-shadow(0 6px 18px rgba(0, 0, 0, 0.62));
+}
+
+.hero-logo-cheese {
+  font-size: 0.88em;
+}
+
+.hero-logo-text {
+  background: linear-gradient(180deg, #fff9dd 0%, #ffe066 48%, #f0a81c 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.hero-sub {
+  margin-top: 4px;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.36em;
+  color: rgba(255, 232, 178, 0.86);
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.65);
+}
+
+.title-bottom-dock {
+  width: min(94%, 560px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  pointer-events: auto;
+}
+
+.title-best-bar {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #f6e6c6;
+  background: rgba(22, 18, 26, 0.72);
+  border: 1px solid rgba(255, 218, 138, 0.24);
+  border-radius: 999px;
+  padding: 5px 15px;
+  text-align: center;
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.title-actions {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 1fr 1.45fr 1fr;
+  align-items: center;
+  gap: 12px;
+}
+
+.btn-dock-play {
+  padding: 14px 22px;
+  font-size: 17px;
+  border-radius: 16px;
+  box-shadow:
+    0 10px 26px rgba(243, 179, 36, 0.42),
+    0 0 0 2px rgba(255, 245, 200, 0.28);
+  animation: playGlow 2.4s ease-in-out infinite;
+}
+
+@keyframes playGlow {
+  0%, 100% { box-shadow: 0 10px 26px rgba(243, 179, 36, 0.4), 0 0 0 2px rgba(255, 245, 200, 0.22); }
+  50% { box-shadow: 0 12px 32px rgba(255, 206, 68, 0.62), 0 0 0 4px rgba(255, 232, 145, 0.32); }
+}
+
+.btn-dock-side {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  font-size: 14px;
+  font-weight: 700;
+  color: #fff3d8;
+  background: rgba(28, 22, 28, 0.84);
+  border: 1.5px solid rgba(255, 218, 140, 0.3);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.35);
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: transform 0.12s ease, background 0.15s ease, border-color 0.15s ease;
+}
+
+.btn-dock-side:hover {
+  background: rgba(50, 38, 34, 0.92);
+  border-color: rgba(255, 224, 146, 0.58);
+}
+
+.btn-dock-side:active {
+  transform: scale(0.96);
+}
+
+.dock-btn-icon {
+  font-size: 16px;
+  line-height: 1;
+}
+
+/* 双列次级按钮组（暂停/失败/通关页省高度更好点） */
+.btn-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.vic-rank-status {
+  margin-top: 6px;
+  display: inline-block;
+  padding: 4px 12px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #ffe38f;
+  background: rgba(245, 179, 44, 0.14);
+  border: 1px solid rgba(255, 214, 125, 0.28);
+}
+
+/* =========================================================
+ * 排行榜弹窗 & 操作指南弹窗
+ * ========================================================= */
+.sub-modal {
+  z-index: 40;
+}
+
+.modal-leaderboard-card {
+  max-width: 540px;
+  max-height: 90%;
+  display: flex;
+  flex-direction: column;
+  padding: 18px 20px 16px;
+  text-align: left;
+}
+
+.modal-controls-card {
+  max-width: 480px;
+}
+
+.lb-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.lb-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.lb-title {
+  font-size: 20px;
+  font-weight: 800;
+  color: #fff6e0;
+}
+
+.lb-mode-badge {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 3px 9px;
+  border-radius: 999px;
+  color: #cbe7ff;
+  background: rgba(77, 150, 255, 0.18);
+  border: 1px solid rgba(130, 190, 255, 0.32);
+}
+
+.lb-mode-badge.online {
+  color: #a8f5c2;
+  background: rgba(56, 193, 114, 0.18);
+  border-color: rgba(110, 231, 155, 0.35);
+}
+
+.lb-mode-badge.local {
+  color: #ffe38f;
+  background: rgba(245, 179, 44, 0.18);
+  border-color: rgba(255, 214, 125, 0.32);
+}
+
+.lb-header-btns {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.lb-tool-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 222, 160, 0.24);
+  background: rgba(255, 244, 218, 0.08);
+  color: #f6e7cb;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+  touch-action: manipulation;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.lb-tool-btn:hover {
+  background: rgba(255, 244, 218, 0.16);
+}
+
+.lb-profile-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 12px;
+  border-radius: 12px;
+  background: rgba(255, 244, 218, 0.07);
+  border: 1px solid rgba(255, 220, 152, 0.18);
+  margin-bottom: 10px;
+}
+
+.lb-profile-info {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.lb-profile-label {
+  font-size: 11.5px;
+  color: #cbbba2;
+}
+
+.lb-profile-name {
+  font-size: 13.5px;
+  color: #ffe072;
+}
+
+.lb-my-summary {
+  font-size: 11.5px;
+  color: #dfd1bb;
+}
+
+.lb-mini-btn {
+  flex-shrink: 0;
+  padding: 5px 11px;
+  border-radius: 9px;
+  border: 1px solid rgba(255, 222, 160, 0.26);
+  background: rgba(255, 245, 225, 0.1);
+  color: #f8ebd3;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.lb-mini-primary {
+  background: linear-gradient(180deg, #ffe066 0%, #f3b324 100%);
+  color: #362005;
+  border-color: transparent;
+}
+
+.lb-name-form {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+/* 必须放开 user-select，否则 iOS/微信 WebView 输入框无法聚焦输入 */
+.lb-name-input {
+  flex: 1;
+  min-width: 0;
+  padding: 7px 11px;
+  border-radius: 10px;
+  border: 1.5px solid rgba(255, 214, 125, 0.45);
+  background: rgba(16, 14, 18, 0.85);
+  color: #fff6e0;
+  font-size: 14px;
+  outline: none;
+  user-select: text;
+  -webkit-user-select: text;
+  touch-action: manipulation;
+}
+
+.lb-name-input:focus {
+  border-color: #ffe066;
+}
+
+.lb-list {
+  flex: 1;
+  min-height: 110px;
+  max-height: 320px;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-right: 2px;
+}
+
+.lb-row {
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 11px;
+  border-radius: 11px;
+  background: rgba(255, 244, 218, 0.05);
+  border: 1px solid rgba(255, 224, 165, 0.11);
+  font-size: 12.5px;
+}
+
+.lb-row.is-me {
+  background: rgba(245, 184, 42, 0.15);
+  border-color: rgba(255, 216, 108, 0.48);
+}
+
+.lb-rank {
+  font-weight: 800;
+  text-align: center;
+  color: #d4c4ac;
+  font-variant-numeric: tabular-nums;
+}
+
+.lb-rank.top-1 { font-size: 16px; color: #ffe066; }
+.lb-rank.top-2 { font-size: 16px; color: #e2e8f0; }
+.lb-rank.top-3 { font-size: 16px; color: #f4a261; }
+
+.lb-name-col {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.lb-name-text {
+  font-weight: 700;
+  color: #fff6e0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lb-me-tag {
+  flex-shrink: 0;
+  font-size: 10px;
+  font-weight: 800;
+  padding: 1px 5px;
+  border-radius: 999px;
+  color: #362005;
+  background: #ffe066;
+}
+
+.lb-dev-tag {
+  flex-shrink: 0;
+  font-size: 11px;
+  opacity: 0.72;
+}
+
+.lb-stars {
+  color: #ffd84d;
+  letter-spacing: 1px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.lb-stars .dim {
+  color: rgba(255, 240, 200, 0.22);
+}
+
+.lb-metrics {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-variant-numeric: tabular-nums;
+  color: #e9dcc6;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.lb-metric-sub {
+  font-size: 11.5px;
+  color: #cbbba2;
+  font-weight: 600;
+}
+
+.lb-empty {
+  padding: 28px 14px;
+  text-align: center;
+  font-size: 13px;
+  color: #cbbba2;
+  line-height: 1.6;
+}
+
+.lb-footer-note {
+  margin-top: 10px;
+  font-size: 11px;
+  color: #b5a690;
+  text-align: center;
+}
+
+.ctrl-star-tip {
+  background: rgba(245, 179, 44, 0.12);
+  border: 1px solid rgba(255, 214, 125, 0.26);
+  border-radius: 11px;
+  padding: 8px 11px;
+  margin-bottom: 14px;
+  font-size: 12px;
+  color: #f3e4c8;
+  text-align: left;
+}
+
+.ctrl-star-tip span {
+  color: #ffd966;
+  font-weight: 700;
+}
+
+/* 手机横屏下的待开始大厅与排行榜弹窗紧凑适配（保证中间 3D 展示区开阔、弹窗一屏完整可滚） */
+body.compact-landscape .title-screen {
+  padding:
+    calc(var(--safe-top) + 10px)
+    calc(var(--safe-right) + 16px)
+    calc(var(--safe-bottom) + 12px)
+    calc(var(--safe-left) + 16px);
+}
+
+body.compact-landscape .title-top-left {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+body.compact-landscape .title-chip-btn {
+  padding: 5px 10px;
+  font-size: 11.5px;
+}
+
+body.compact-landscape .title-hero {
+  top: calc(var(--safe-top) + 12px);
+}
+
+body.compact-landscape .hero-logo {
+  font-size: 32px;
+  gap: 6px;
+}
+
+body.compact-landscape .hero-sub {
+  margin-top: 1px;
+  font-size: 10px;
+  letter-spacing: 0.28em;
+}
+
+body.compact-landscape .title-bottom-dock {
+  width: min(86%, 500px);
+  gap: 7px;
+}
+
+body.compact-landscape .title-best-bar {
+  font-size: 11px;
+  padding: 3px 12px;
+}
+
+body.compact-landscape .title-actions {
+  gap: 10px;
+}
+
+body.compact-landscape .btn-dock-play {
+  padding: 10px 18px;
+  font-size: 15px;
+  border-radius: 13px;
+}
+
+body.compact-landscape .btn-dock-side {
+  padding: 9px 12px;
+  font-size: 12.5px;
+  border-radius: 12px;
+}
+
+body.compact-landscape .modal-leaderboard-card {
+  max-width: 580px;
+  max-height: 94%;
+  padding: 11px 16px 10px;
+}
+
+body.compact-landscape .lb-header {
+  margin-bottom: 7px;
+}
+
+body.compact-landscape .lb-title {
+  font-size: 16.5px;
+}
+
+body.compact-landscape .lb-tool-btn {
+  width: 30px;
+  height: 30px;
+  font-size: 13px;
+}
+
+body.compact-landscape .lb-profile-bar {
+  padding: 6px 10px;
+  margin-bottom: 7px;
+}
+
+body.compact-landscape .lb-name-form {
+  margin-bottom: 7px;
+}
+
+body.compact-landscape .lb-name-input {
+  padding: 5px 9px;
+  font-size: 13px;
+}
+
+body.compact-landscape .lb-list {
+  min-height: 84px;
+  max-height: 170px;
+  gap: 4px;
+}
+
+body.compact-landscape .lb-row {
+  padding: 6px 9px;
+  font-size: 11.5px;
+}
+
+body.compact-landscape .lb-footer-note {
+  margin-top: 6px;
+  font-size: 10.5px;
+}
+
+body.compact-landscape .ctrl-star-tip {
+  padding: 6px 9px;
+  margin-bottom: 9px;
+  font-size: 11px;
+}
+
+/* 桌面窄屏（非旋转横屏）底部三按钮自适应 */
+@media (max-width: 520px) {
+  body:not(.force-landscape) .title-actions {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  body:not(.force-landscape) .btn-dock-play {
+    grid-column: 1 / -1;
+    order: -1;
+  }
+}
