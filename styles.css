@@ -20,6 +20,32 @@ html, body {
   color: #fdf6e7;
 }
 
+/* 统一横屏舞台容器（手机竖屏/开启竖屏锁定时自动顺时针旋转 90°） */
+#game-stage {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+}
+
+body.force-landscape #game-stage {
+  inset: auto;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%) rotate(90deg);
+  transform-origin: center center;
+  /* 物理四边安全区随顺时针 90° 旋转精确映射到横屏舞台四边 */
+  --safe-top: env(safe-area-inset-right, 0px);
+  --safe-right: env(safe-area-inset-bottom, 0px);
+  --safe-bottom: env(safe-area-inset-left, 0px);
+  --safe-left: env(safe-area-inset-top, 0px);
+}
+
 #game-canvas {
   display: block;
   width: 100%;
@@ -38,7 +64,7 @@ html, body {
 
 /* 加速速度线特效 */
 #speed-lines {
-  position: fixed;
+  position: absolute;
   inset: 0;
   pointer-events: none;
   z-index: 8;
@@ -67,15 +93,15 @@ html, body {
 
 /* 左上角 HUD 面板 */
 #hud {
-  position: fixed;
+  position: absolute;
   inset: 0;
   pointer-events: none;
   z-index: 12;
   padding:
-    calc(env(safe-area-inset-top, 0px) + 16px)
-    calc(env(safe-area-inset-right, 0px) + 18px)
-    calc(env(safe-area-inset-bottom, 0px) + 16px)
-    calc(env(safe-area-inset-left, 0px) + 18px);
+    calc(var(--safe-top) + 16px)
+    calc(var(--safe-right) + 18px)
+    calc(var(--safe-bottom) + 16px)
+    calc(var(--safe-left) + 18px);
 }
 
 .hud-top-left {
@@ -166,9 +192,9 @@ html, body {
 }
 
 .hud-top-right {
-  position: fixed;
-  top: calc(env(safe-area-inset-top, 0px) + 16px);
-  right: calc(env(safe-area-inset-right, 0px) + 18px);
+  position: absolute;
+  top: calc(var(--safe-top) + 16px);
+  right: calc(var(--safe-right) + 18px);
   display: flex;
   align-items: center;
   gap: 8px;
@@ -204,9 +230,9 @@ html, body {
 
 /* 底部教学/检查点横幅 */
 #toast-banner {
-  position: fixed;
+  position: absolute;
   left: 50%;
-  bottom: 24px;
+  bottom: calc(var(--safe-bottom) + 24px);
   transform: translate(-50%, 16px);
   opacity: 0;
   pointer-events: none;
@@ -218,7 +244,7 @@ html, body {
   border-radius: 14px;
   padding: 10px 20px;
   text-align: center;
-  max-width: min(92vw, 480px);
+  max-width: min(92%, 480px);
   box-shadow: 0 12px 30px rgba(0, 0, 0, 0.42);
   transition: opacity 0.25s ease, transform 0.25s ease;
 }
@@ -243,7 +269,7 @@ html, body {
 
 /* 全屏遮罩卡片（开始 / 暂停 / 失败 / 通关） */
 .overlay-screen {
-  position: fixed;
+  position: absolute;
   inset: 0;
   z-index: 30;
   display: flex;
@@ -251,12 +277,12 @@ html, body {
   justify-content: center;
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
-  touch-action: pan-y;
+  touch-action: pan-x pan-y;
   padding:
-    calc(env(safe-area-inset-top, 0px) + 16px)
-    calc(env(safe-area-inset-right, 0px) + 16px)
-    calc(env(safe-area-inset-bottom, 0px) + 16px)
-    calc(env(safe-area-inset-left, 0px) + 16px);
+    calc(var(--safe-top) + 16px)
+    calc(var(--safe-right) + 16px)
+    calc(var(--safe-bottom) + 16px)
+    calc(var(--safe-left) + 16px);
   background: rgba(12, 14, 22, 0.56);
   backdrop-filter: blur(7px);
   -webkit-backdrop-filter: blur(7px);
@@ -459,10 +485,23 @@ html, body {
 }
 
 /* =========================================================
- * 移动端触控层 & 响应式屏幕适配（竖屏 / 横屏 / 微信 / 刘海屏）
+ * 移动端触控层 & 自动横屏舞台响应式适配（原生横屏 / 锁屏自动旋转横屏 / 刘海屏）
  * ========================================================= */
-.controls-touch {
+.controls-touch,
+.landscape-tip {
   display: none;
+}
+
+body.force-landscape .landscape-tip {
+  display: inline-block;
+  margin: 0 auto 6px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #ffd97a;
+  background: rgba(255, 210, 96, 0.14);
+  border: 1px solid rgba(255, 214, 120, 0.28);
 }
 
 body.touch-mode .controls-desktop,
@@ -478,10 +517,10 @@ body.touch-mode .controls-touch {
 /* 触控模式下将教学/检查点横幅移至上方居中，彻底避免被拇指或虚拟按键遮挡 */
 body.touch-mode #toast-banner {
   bottom: auto;
-  top: calc(env(safe-area-inset-top, 0px) + 112px);
+  top: calc(var(--safe-top) + 12px);
   transform: translate(-50%, -10px);
-  padding: 8px 14px;
-  max-width: min(88vw, 400px);
+  padding: 7px 14px;
+  max-width: min(56%, 400px);
 }
 
 body.touch-mode #toast-banner.visible {
@@ -490,32 +529,32 @@ body.touch-mode #toast-banner.visible {
 
 /* 触控操作容器（不拦截中间画布滑屏转视角） */
 #touch-controls {
-  position: fixed;
+  position: absolute;
   inset: 0;
   pointer-events: none;
   z-index: 14;
   touch-action: none;
 }
 
-/* 左下虚拟摇杆热区（略大于视觉圆盘，拇指轻偏也能稳稳吸附） */
+/* 左下虚拟摇杆热区（全部用舞台百分比，旋转 90° 后尺寸比例依然丝毫不失真） */
 .joystick-zone {
-  position: fixed;
-  left: env(safe-area-inset-left, 0px);
-  bottom: env(safe-area-inset-bottom, 0px);
-  width: clamp(164px, 42vw, 220px);
-  height: clamp(164px, 34dvh, 214px);
+  position: absolute;
+  left: var(--safe-left);
+  bottom: var(--safe-bottom);
+  width: clamp(160px, 32%, 224px);
+  height: clamp(150px, 46%, 210px);
   display: flex;
   align-items: flex-end;
   justify-content: flex-start;
-  padding: 0 0 24px 22px;
+  padding: 0 0 20px 22px;
   pointer-events: auto;
   touch-action: none;
 }
 
 .joystick-base {
   position: relative;
-  width: 118px;
-  height: 118px;
+  width: 116px;
+  height: 116px;
   border-radius: 50%;
   background: radial-gradient(circle at center, rgba(28, 22, 24, 0.24) 0%, rgba(28, 22, 24, 0.56) 100%);
   border: 2px solid rgba(255, 220, 145, 0.34);
@@ -555,8 +594,8 @@ body.touch-mode #toast-banner.visible {
 .joystick-arrows .ja-right { right: 9px; top: 50%; transform: translateY(-50%); }
 
 .joystick-knob {
-  width: 50px;
-  height: 50px;
+  width: 48px;
+  height: 48px;
   border-radius: 50%;
   background: radial-gradient(circle at 35% 30%, #fff0a8 0%, #f5be32 62%, #c98614 100%);
   border: 2px solid rgba(255, 248, 220, 0.75);
@@ -567,9 +606,9 @@ body.touch-mode #toast-banner.visible {
 
 /* 右下动作按键组（斜向人体工学双键：上方偏左加速 + 右下大跳跃键） */
 .action-buttons {
-  position: fixed;
-  right: calc(env(safe-area-inset-right, 0px) + 18px);
-  bottom: calc(env(safe-area-inset-bottom, 0px) + 24px);
+  position: absolute;
+  right: calc(var(--safe-right) + 20px);
+  bottom: calc(var(--safe-bottom) + 20px);
   display: flex;
   align-items: flex-end;
   gap: 14px;
@@ -604,7 +643,7 @@ body.touch-mode #toast-banner.visible {
 .touch-btn-boost {
   width: 64px;
   height: 64px;
-  margin-bottom: 24px;
+  margin-bottom: 22px;
   border: 1.5px solid rgba(255, 220, 145, 0.32);
   background: rgba(28, 22, 26, 0.58);
   box-shadow: 0 8px 20px rgba(0, 0, 0, 0.36);
@@ -668,52 +707,52 @@ body.touch-mode #toast-banner.visible {
   background: rgba(245, 168, 28, 0.52);
 }
 
-/* 窄屏手机（竖屏为主）紧凑 HUD 与弹窗适配 */
+/* 桌面窄窗口适配（仅非旋转横屏时生效，不干扰手机旋转横屏舞台） */
 @media (max-width: 720px) {
-  #hud {
+  body:not(.force-landscape) #hud {
     padding:
-      calc(env(safe-area-inset-top, 0px) + 10px)
-      calc(env(safe-area-inset-right, 0px) + 10px)
-      calc(env(safe-area-inset-bottom, 0px) + 10px)
-      calc(env(safe-area-inset-left, 0px) + 10px);
+      calc(var(--safe-top) + 10px)
+      calc(var(--safe-right) + 10px)
+      calc(var(--safe-bottom) + 10px)
+      calc(var(--safe-left) + 10px);
   }
 
-  .hud-top-left {
+  body:not(.force-landscape) .hud-top-left {
     min-width: 0;
     padding: 8px 11px;
     gap: 5px;
     border-radius: 13px;
   }
 
-  .hud-row {
+  body:not(.force-landscape) .hud-row {
     gap: 10px;
     font-size: 11.5px;
   }
 
-  .cheese-wedge-icon {
+  body:not(.force-landscape) .cheese-wedge-icon {
     width: 13px;
     height: 13px;
   }
 
-  .boost-track {
+  body:not(.force-landscape) .boost-track {
     width: 76px;
     height: 7px;
   }
 
-  .hud-top-right {
-    top: calc(env(safe-area-inset-top, 0px) + 10px);
-    right: calc(env(safe-area-inset-right, 0px) + 10px);
+  body:not(.force-landscape) .hud-top-right {
+    top: calc(var(--safe-top) + 10px);
+    right: calc(var(--safe-right) + 10px);
     gap: 6px;
   }
 
-  .hud-cam-hint,
-  #hud-fps {
+  body:not(.force-landscape) .hud-cam-hint,
+  body:not(.force-landscape) #hud-fps {
     display: none;
   }
 
-  .hud-icon-btn {
-    min-width: 40px;
-    min-height: 40px;
+  body:not(.force-landscape) .hud-icon-btn {
+    min-width: 38px;
+    min-height: 38px;
     padding: 0 10px;
     display: inline-flex;
     align-items: center;
@@ -721,231 +760,197 @@ body.touch-mode #toast-banner.visible {
     font-size: 15px;
   }
 
-  .pause-label {
+  body:not(.force-landscape) .pause-label {
     display: none;
   }
-
-  .modal-card {
-    padding: 20px 18px 18px;
-    border-radius: 18px;
-  }
-
-  .modal-title {
-    font-size: 25px;
-  }
-
-  .modal-subtitle {
-    font-size: 12.5px;
-  }
-
-  .controls-grid {
-    gap: 7px;
-    margin: 14px 0 16px;
-  }
-
-  .ctrl-item {
-    padding: 7px 9px;
-  }
-
-  .ctrl-desc {
-    font-size: 11.5px;
-  }
-
-  .star-item {
-    font-size: 34px;
-  }
-
-  .stat-v {
-    font-size: 13.5px;
-  }
-
-  body.touch-mode #toast-banner {
-    top: calc(env(safe-area-inset-top, 0px) + 102px);
-  }
 }
 
-/* 超窄屏微调（如 360px 以下小屏手机） */
-@media (max-width: 380px) {
-  .joystick-zone {
-    padding: 0 0 18px 14px;
-  }
-
-  .joystick-base {
-    width: 106px;
-    height: 106px;
-  }
-
-  .joystick-knob {
-    width: 44px;
-    height: 44px;
-  }
-
-  .action-buttons {
-    right: calc(env(safe-area-inset-right, 0px) + 12px);
-    bottom: calc(env(safe-area-inset-bottom, 0px) + 18px);
-    gap: 10px;
-  }
-
-  .touch-btn-jump {
-    width: 72px;
-    height: 72px;
-  }
-
-  .touch-btn-boost {
-    width: 58px;
-    height: 58px;
-    margin-bottom: 18px;
-  }
+/* 手机横屏统一紧凑布局（原生横屏 + 锁竖屏自动旋转 90° 横屏共享同一套像素级样式） */
+body.compact-landscape #hud {
+  padding:
+    calc(var(--safe-top) + 10px)
+    calc(var(--safe-right) + 14px)
+    calc(var(--safe-bottom) + 10px)
+    calc(var(--safe-left) + 14px);
 }
 
-/* 手机横屏矮屏适配（如 iPhone / Android 横屏，高度 360px ~ 480px） */
-@media (max-height: 500px) {
-  #hud {
-    padding:
-      calc(env(safe-area-inset-top, 0px) + 8px)
-      calc(env(safe-area-inset-right, 0px) + 12px)
-      calc(env(safe-area-inset-bottom, 0px) + 8px)
-      calc(env(safe-area-inset-left, 0px) + 12px);
-  }
+body.compact-landscape .hud-top-left {
+  min-width: 0;
+  padding: 7px 11px;
+  gap: 4px;
+  border-radius: 12px;
+}
 
-  .hud-top-left {
-    min-width: 0;
-    padding: 6px 10px;
-    gap: 4px;
-    border-radius: 12px;
-  }
+body.compact-landscape .hud-row {
+  gap: 9px;
+  font-size: 11.5px;
+}
 
-  .hud-row {
-    gap: 8px;
-    font-size: 11px;
-  }
+body.compact-landscape .cheese-wedge-icon {
+  width: 13px;
+  height: 13px;
+}
 
-  .boost-track {
-    width: 74px;
-    height: 6px;
-  }
+body.compact-landscape .boost-track {
+  width: 78px;
+  height: 6px;
+}
 
-  .hud-top-right {
-    top: calc(env(safe-area-inset-top, 0px) + 8px);
-    right: calc(env(safe-area-inset-right, 0px) + 12px);
-    gap: 6px;
-  }
+body.compact-landscape .hud-top-right {
+  top: calc(var(--safe-top) + 10px);
+  right: calc(var(--safe-right) + 14px);
+  gap: 6px;
+}
 
-  .hud-icon-btn {
-    min-width: 36px;
-    min-height: 36px;
-    padding: 0 9px;
-  }
+body.compact-landscape .hud-cam-hint,
+body.compact-landscape #hud-fps,
+body.compact-landscape .pause-label {
+  display: none;
+}
 
-  /* 横屏顶部中间空间充裕，toast 贴顶居中不遮挡视角 */
-  body.touch-mode #toast-banner {
-    top: calc(env(safe-area-inset-top, 0px) + 8px);
-    max-width: min(52vw, 380px);
-    padding: 6px 12px;
-  }
+body.compact-landscape .hud-icon-btn {
+  min-width: 38px;
+  min-height: 38px;
+  padding: 0 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 15px;
+}
 
-  #toast-title {
-    font-size: 12.5px;
-  }
+body.compact-landscape.touch-mode #toast-banner {
+  top: calc(var(--safe-top) + 10px);
+  max-width: min(50%, 380px);
+  padding: 6px 13px;
+}
 
-  #toast-text {
-    font-size: 11.5px;
-  }
+body.compact-landscape #toast-title {
+  font-size: 12.5px;
+}
 
-  .joystick-zone {
-    width: clamp(148px, 30vw, 196px);
-    height: clamp(138px, 46dvh, 178px);
-    padding: 0 0 14px 18px;
-  }
+body.compact-landscape #toast-text {
+  font-size: 11.5px;
+}
 
-  .joystick-base {
-    width: 102px;
-    height: 102px;
-  }
+body.compact-landscape .joystick-zone {
+  width: clamp(150px, 28%, 206px);
+  height: clamp(138px, 46%, 184px);
+  padding: 0 0 16px 18px;
+}
 
-  .joystick-knob {
-    width: 44px;
-    height: 44px;
-  }
+body.compact-landscape .joystick-base {
+  width: 106px;
+  height: 106px;
+}
 
-  .action-buttons {
-    right: calc(env(safe-area-inset-right, 0px) + 16px);
-    bottom: calc(env(safe-area-inset-bottom, 0px) + 14px);
-    gap: 12px;
-  }
+body.compact-landscape .joystick-knob {
+  width: 45px;
+  height: 45px;
+}
 
-  .touch-btn-jump {
-    width: 68px;
-    height: 68px;
-  }
+body.compact-landscape .action-buttons {
+  right: calc(var(--safe-right) + 18px);
+  bottom: calc(var(--safe-bottom) + 16px);
+  gap: 12px;
+}
 
-  .touch-btn-boost {
-    width: 56px;
-    height: 56px;
-    margin-bottom: 16px;
-  }
+body.compact-landscape .touch-btn-jump {
+  width: 72px;
+  height: 72px;
+}
 
-  .modal-card {
-    max-width: 500px;
-    padding: 14px 18px;
-    border-radius: 16px;
-  }
+body.compact-landscape .touch-btn-boost {
+  width: 58px;
+  height: 58px;
+  margin-bottom: 18px;
+}
 
-  .game-badge {
-    margin-bottom: 5px;
-    padding: 3px 10px;
-    font-size: 11px;
-  }
+body.compact-landscape .overlay-screen {
+  padding:
+    calc(var(--safe-top) + 10px)
+    calc(var(--safe-right) + 14px)
+    calc(var(--safe-bottom) + 10px)
+    calc(var(--safe-left) + 14px);
+}
 
-  .modal-title {
-    font-size: 22px;
-  }
+body.compact-landscape .modal-card {
+  max-width: 540px;
+  padding: 13px 18px;
+  border-radius: 16px;
+}
 
-  .modal-subtitle {
-    margin-top: 4px;
-    font-size: 12px;
-    line-height: 1.35;
-  }
+body.compact-landscape .game-badge {
+  margin-bottom: 4px;
+  padding: 3px 10px;
+  font-size: 11px;
+}
 
-  .controls-grid {
-    gap: 6px;
-    margin: 10px 0 12px;
-  }
+body.compact-landscape .modal-title {
+  font-size: 22px;
+}
 
-  .ctrl-item {
-    padding: 6px 8px;
-  }
+body.compact-landscape .modal-subtitle {
+  margin-top: 3px;
+  font-size: 11.5px;
+  line-height: 1.35;
+}
 
-  .btn-primary {
-    padding: 10px 16px;
-    font-size: 14.5px;
-  }
+body.compact-landscape .controls-grid {
+  gap: 6px;
+  margin: 8px 0 10px;
+}
 
-  .btn-secondary {
-    padding: 8px 14px;
-    font-size: 12.5px;
-  }
+body.compact-landscape .ctrl-item {
+  padding: 5px 8px;
+}
 
-  .btn-stack {
-    gap: 7px;
-    margin-top: 10px;
-  }
+body.compact-landscape .ctrl-key {
+  font-size: 11px;
+}
 
-  .stars-row {
-    margin: 4px 0 2px;
-  }
+body.compact-landscape .ctrl-desc {
+  font-size: 11px;
+}
 
-  .star-item {
-    font-size: 30px;
-  }
+body.compact-landscape .btn-primary {
+  padding: 9px 16px;
+  font-size: 14.5px;
+}
 
-  .stats-grid {
-    margin: 8px 0;
-  }
+body.compact-landscape .btn-secondary {
+  padding: 7px 14px;
+  font-size: 12.5px;
+}
 
-  .checklist {
-    padding: 7px 10px;
-    margin-bottom: 10px;
-    font-size: 11.5px;
-  }
+body.compact-landscape .btn-stack {
+  gap: 6px;
+  margin-top: 9px;
+}
+
+body.compact-landscape .stars-row {
+  margin: 2px 0;
+}
+
+body.compact-landscape .star-item {
+  font-size: 28px;
+}
+
+body.compact-landscape .stats-grid {
+  margin: 7px 0;
+  gap: 6px;
+}
+
+body.compact-landscape .stat-box {
+  padding: 6px 5px;
+}
+
+body.compact-landscape .stat-v {
+  font-size: 13.5px;
+}
+
+body.compact-landscape .checklist {
+  padding: 6px 10px;
+  margin-bottom: 8px;
+  font-size: 11px;
+  gap: 3px;
 }

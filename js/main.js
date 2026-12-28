@@ -14,6 +14,7 @@ window.CheeseCourier = window.CheeseCourier || {};
 window.CheeseCourier.GameApp = class GameApp {
   constructor() {
     this.level = window.CheeseCourier.LEVELS.level1;
+    this.stage = document.getElementById('game-stage');
     this.canvas = document.getElementById('game-canvas');
 
     this.state = 'start'; // 'start' | 'playing' | 'paused' | 'fail' | 'victory_cinematic' | 'victory'
@@ -40,12 +41,18 @@ window.CheeseCourier.GameApp = class GameApp {
     this.fpsAccum = 0;
     this.fpsCurrent = 60;
 
-    // 自由 360° 贴近低机位相机参数
+    // 移动端触控与自动横屏舞台状态
+    this.isTouchMode = this._detectTouchDevice();
+    this.isRotatedLandscape = false;
+    this.stageWidth = Math.max(1, window.innerWidth);
+    this.stageHeight = Math.max(1, window.innerHeight);
+
+    // 自由 360° 贴近低机位相机参数（手机端自动横屏，始终享有宽阔横屏视野）
     this.camYaw = 0;
     this.camPitch = 0.21;        // ~12° 低机位微仰视巨物厨房
     this.minPitch = -0.21;       // -12°
     this.maxPitch = 0.733;       // +42°
-    this.camDist = window.innerWidth < window.innerHeight ? 3.55 : 3.05;
+    this.camDist = 3.05;
     this.minDist = 2.05;
     this.maxDist = 5.15;
     this.effectiveDist = this.camDist;
@@ -75,7 +82,6 @@ window.CheeseCourier.GameApp = class GameApp {
     };
 
     // 移动端触控状态（严格按 touch.identifier 隔离多指，杜绝串指与卡键）
-    this.isTouchMode = this._detectTouchDevice();
     this.touchState = {
       lastTouchTime: 0,
       joyTouchId: null,
@@ -92,6 +98,7 @@ window.CheeseCourier.GameApp = class GameApp {
     this._initWorld();
     this._initUI();
     this.ui.setTouchMode(this.isTouchMode);
+    this._resizeViewport();
     this._bindInputs();
     this._bindTouchInputs();
 
@@ -126,10 +133,48 @@ window.CheeseCourier.GameApp = class GameApp {
     if (this.ui) {
       this.ui.setTouchMode(true);
     }
+    this._resizeViewport();
+  }
+
+  /**
+   * 物理视口坐标 (clientX, clientY) -> 横屏舞台局部坐标 (x, y)
+   * 当 body.force-landscape 启用顺时针 90° 旋转时：stageX = clientY, stageY = viewportW - clientX
+   */
+  _toStagePoint(clientX, clientY) {
+    if (!this.isRotatedLandscape) {
+      return { x: clientX, y: clientY };
+    }
+    const vw = Math.max(1, window.innerWidth);
+    return { x: clientY, y: vw - clientX };
+  }
+
+  /**
+   * 物理 DOMRect -> 横屏舞台局部矩形
+   */
+  _toStageRect(rect) {
+    if (!this.isRotatedLandscape) {
+      return {
+        left: rect.left,
+        right: rect.right,
+        top: rect.top,
+        bottom: rect.bottom,
+        width: rect.width,
+        height: rect.height
+      };
+    }
+    const vw = Math.max(1, window.innerWidth);
+    return {
+      left: rect.top,
+      right: rect.bottom,
+      top: vw - rect.right,
+      bottom: vw - rect.left,
+      width: rect.height,
+      height: rect.width
+    };
   }
 
   _getBaseFov() {
-    const aspect = this.camera ? this.camera.aspect : (window.innerWidth / Math.max(1, window.innerHeight));
+    const aspect = this.camera ? this.camera.aspect : (this.stageWidth / Math.max(1, this.stageHeight));
     if (aspect < 1) {
       return Math.min(80, Math.max(60, 60 + (1 - aspect) * 34));
     }
@@ -137,16 +182,44 @@ window.CheeseCourier.GameApp = class GameApp {
   }
 
   _getDefaultCamDist() {
-    const aspect = this.camera ? this.camera.aspect : (window.innerWidth / Math.max(1, window.innerHeight));
+    const aspect = this.camera ? this.camera.aspect : (this.stageWidth / Math.max(1, this.stageHeight));
     return aspect < 1 ? 3.55 : 3.05;
   }
 
   _resizeViewport() {
-    const w = Math.max(1, window.innerWidth);
-    const h = Math.max(1, window.innerHeight);
+    const vw = Math.max(1, window.innerWidth);
+    const vh = Math.max(1, window.innerHeight);
+
+    // 触控设备处于竖屏（含开启系统竖屏锁定）时，自动启用 90° 旋转横屏舞台
+    const shouldRotate = this.isTouchMode && vw < vh;
+    const prevRotated = this.isRotatedLandscape;
+    this.isRotatedLandscape = shouldRotate;
+
+    const stageW = shouldRotate ? vh : vw;
+    const stageH = shouldRotate ? vw : vh;
+    this.stageWidth = stageW;
+    this.stageHeight = stageH;
+
+    document.body.classList.toggle('force-landscape', shouldRotate);
+    document.body.classList.toggle('compact-landscape', stageW >= stageH && stageH <= 500);
+
+    if (this.stage) {
+      if (shouldRotate) {
+        this.stage.style.width = `${stageW}px`;
+        this.stage.style.height = `${stageH}px`;
+      } else {
+        this.stage.style.width = '';
+        this.stage.style.height = '';
+      }
+    }
+
+    if (prevRotated !== shouldRotate) {
+      this._resetAllInputs();
+    }
+
     const prevPortrait = this.camera.aspect < 1;
-    const nextPortrait = w < h;
-    this.camera.aspect = w / h;
+    const nextPortrait = stageW < stageH;
+    this.camera.aspect = stageW / stageH;
     if (prevPortrait !== nextPortrait) {
       this.camDist = this._getDefaultCamDist();
       this.effectiveDist = this.camDist;
@@ -155,7 +228,7 @@ window.CheeseCourier.GameApp = class GameApp {
     this.camera.fov = (this.player && this.player.isBoosting) ? baseFov + 7 : baseFov;
     this.camera.updateProjectionMatrix();
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
-    this.renderer.setSize(w, h);
+    this.renderer.setSize(stageW, stageH);
   }
 
   _initRenderer() {
@@ -166,7 +239,7 @@ window.CheeseCourier.GameApp = class GameApp {
     });
     // 兼顾高分屏清晰度与移动端/笔记本稳定 60fps
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
-    this.renderer.setSize(window.innerWidth, window.innerHeight);
+    this.renderer.setSize(this.stageWidth, this.stageHeight);
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -174,9 +247,8 @@ window.CheeseCourier.GameApp = class GameApp {
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
 
     this.scene = new THREE.Scene();
-    const initAspect = window.innerWidth / Math.max(1, window.innerHeight);
-    const initFov = initAspect < 1 ? Math.min(80, Math.max(60, 60 + (1 - initAspect) * 34)) : 60;
-    this.camera = new THREE.PerspectiveCamera(initFov, initAspect, 0.1, 120);
+    const initAspect = this.stageWidth / Math.max(1, this.stageHeight);
+    this.camera = new THREE.PerspectiveCamera(60, initAspect, 0.1, 120);
 
     const onResize = () => this._resizeViewport();
     window.addEventListener('resize', onResize);
@@ -279,8 +351,9 @@ window.CheeseCourier.GameApp = class GameApp {
       if (e.button !== 0 && e.button !== 2) return;
       this.audio.unlock();
       this.isDraggingCam = true;
-      this.dragLastX = e.clientX;
-      this.dragLastY = e.clientY;
+      const pt = this._toStagePoint(e.clientX, e.clientY);
+      this.dragLastX = pt.x;
+      this.dragLastY = pt.y;
       this.autoFollowIdle = 0;
       this.canvas.classList.add('dragging');
     });
@@ -288,10 +361,11 @@ window.CheeseCourier.GameApp = class GameApp {
     window.addEventListener('mousemove', (e) => {
       if (!this.isDraggingCam || this.state !== 'playing') return;
       if (this.touchState.camTouches.size > 0) return;
-      const dx = e.clientX - this.dragLastX;
-      const dy = e.clientY - this.dragLastY;
-      this.dragLastX = e.clientX;
-      this.dragLastY = e.clientY;
+      const pt = this._toStagePoint(e.clientX, e.clientY);
+      const dx = pt.x - this.dragLastX;
+      const dy = pt.y - this.dragLastY;
+      this.dragLastX = pt.x;
+      this.dragLastY = pt.y;
 
       // 自由 360° 水平旋转 + -12°~+42° 仰俯调节
       this.camYaw -= dx * 0.0065;
@@ -391,12 +465,12 @@ window.CheeseCourier.GameApp = class GameApp {
       return null;
     };
 
-    // 1. 左下角浮动虚拟摇杆（360° 模拟量输出 + 死区过滤）
+    // 1. 左下角浮动虚拟摇杆（360° 模拟量输出 + 死区过滤，支持旋转横屏坐标映射）
     if (joyZone && joyBase && joyKnob) {
-      const updateStick = (clientX, clientY) => {
+      const updateStick = (stageX, stageY) => {
         const ts = this.touchState;
-        const dx = clientX - ts.joyOriginX;
-        const dy = clientY - ts.joyOriginY;
+        const dx = stageX - ts.joyOriginX;
+        const dy = stageY - ts.joyOriginY;
         const dist = Math.hypot(dx, dy);
         const maxR = ts.joyMaxRadius;
         const clamped = Math.min(dist, maxR);
@@ -437,17 +511,18 @@ window.CheeseCourier.GameApp = class GameApp {
         const t = e.changedTouches[0];
         if (!t) return;
 
-        // 计算自然位置并让摇杆轻微浮动吸附到拇指落点（同时限制在安全区内）
+        // 统一换算到横屏舞台坐标系，旋转 90° 时拇指推杆方向与视觉完全一致
         joyBase.style.transform = '';
-        const baseRect = joyBase.getBoundingClientRect();
-        const zoneRect = joyZone.getBoundingClientRect();
+        const baseRect = this._toStageRect(joyBase.getBoundingClientRect());
+        const zoneRect = this._toStageRect(joyZone.getBoundingClientRect());
+        const pt = this._toStagePoint(t.clientX, t.clientY);
         const restX = baseRect.left + baseRect.width * 0.5;
         const restY = baseRect.top + baseRect.height * 0.5;
         const baseHalf = baseRect.width * 0.5;
         const pad = baseHalf * 0.72;
 
-        const originX = Math.max(zoneRect.left + pad, Math.min(zoneRect.right - pad, t.clientX));
-        const originY = Math.max(zoneRect.top + pad, Math.min(zoneRect.bottom - pad, t.clientY));
+        const originX = Math.max(zoneRect.left + pad, Math.min(zoneRect.right - pad, pt.x));
+        const originY = Math.max(zoneRect.top + pad, Math.min(zoneRect.bottom - pad, pt.y));
 
         this.touchState.joyTouchId = t.identifier;
         this.touchState.joyOriginX = originX;
@@ -456,7 +531,7 @@ window.CheeseCourier.GameApp = class GameApp {
 
         joyBase.style.transform = `translate3d(${(originX - restX).toFixed(1)}px, ${(originY - restY).toFixed(1)}px, 0)`;
         joyBase.classList.add('active');
-        updateStick(t.clientX, t.clientY);
+        updateStick(pt.x, pt.y);
       }, { passive: false });
 
       joyZone.addEventListener('touchmove', (e) => {
@@ -469,7 +544,8 @@ window.CheeseCourier.GameApp = class GameApp {
           releaseStick();
           return;
         }
-        updateStick(t.clientX, t.clientY);
+        const pt = this._toStagePoint(t.clientX, t.clientY);
+        updateStick(pt.x, pt.y);
       }, { passive: false });
 
       const onJoyEnd = (e) => {
@@ -560,7 +636,8 @@ window.CheeseCourier.GameApp = class GameApp {
           continue;
         }
         if (ts.camTouches.size < 2) {
-          ts.camTouches.set(t.identifier, { x: t.clientX, y: t.clientY });
+          const pt = this._toStagePoint(t.clientX, t.clientY);
+          ts.camTouches.set(t.identifier, { x: pt.x, y: pt.y });
         }
       }
 
@@ -583,10 +660,11 @@ window.CheeseCourier.GameApp = class GameApp {
           const t = e.changedTouches[i];
           const prev = ts.camTouches.get(t.identifier);
           if (!prev) continue;
-          const dx = t.clientX - prev.x;
-          const dy = t.clientY - prev.y;
-          prev.x = t.clientX;
-          prev.y = t.clientY;
+          const pt = this._toStagePoint(t.clientX, t.clientY);
+          const dx = pt.x - prev.x;
+          const dy = pt.y - prev.y;
+          prev.x = pt.x;
+          prev.y = pt.y;
 
           this.camYaw -= dx * 0.0074;
           this.camPitch = Math.max(this.minPitch, Math.min(this.maxPitch, this.camPitch + dy * 0.0056));
@@ -597,8 +675,9 @@ window.CheeseCourier.GameApp = class GameApp {
           const t = e.changedTouches[i];
           const prev = ts.camTouches.get(t.identifier);
           if (prev) {
-            prev.x = t.clientX;
-            prev.y = t.clientY;
+            const pt = this._toStagePoint(t.clientX, t.clientY);
+            prev.x = pt.x;
+            prev.y = pt.y;
           }
         }
         const curDist = getPinchDist();

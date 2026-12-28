@@ -12,6 +12,8 @@
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
+  <!-- 统一横屏舞台容器（手机竖屏/锁竖屏时自动顺时针旋转 90° 呈现完整横屏视野） -->
+  <div id="game-stage">
   <!-- 3D WebGL 画布 -->
   <canvas id="game-canvas"></canvas>
 
@@ -86,6 +88,7 @@
   <section id="screen-start" class="overlay-screen">
     <div class="modal-card">
       <span class="game-badge">第 1 关 · 深夜巨人厨房</span>
+      <div class="landscape-tip">📱 已自动切为横屏模式 · 横握手机游玩更顺手</div>
       <h1 class="modal-title">奶酪快递</h1>
       <p class="modal-subtitle">
         Cheese Courier — 化身微小快递鼠踩着大奶酪轮闯入巨人厨房，避开重重厨具障碍，把奶酪安全滚进墙角暖光老鼠洞！
@@ -188,6 +191,7 @@
       <button id="btn-victory-retry" class="btn-primary" type="button">再来一次 🧀</button>
     </div>
   </section>
+  </div>
 
   <!-- 本地离线 Three.js 与模块化脚本（零外网依赖，双击 index.html 与本地服务均可直接运行） -->
   <script src="vendor/three.min.js"></script>
