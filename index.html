@@ -98,6 +98,7 @@
           <span id="title-player-name">奶香快递鼠</span>
           <span class="title-chip-edit">✎</span>
         </button>
+        <button id="btn-open-controls" class="title-chip-btn title-icon-only" type="button" title="操作指南" aria-label="操作指南">📖</button>
         <button id="btn-bgm-title" class="title-chip-btn title-icon-only" type="button" title="开关背景音乐" aria-label="开关背景音乐">🎵</button>
         <button id="btn-mute-title" class="title-chip-btn title-icon-only" type="button" title="开关音效" aria-label="开关音效">🔊</button>
       </div>
@@ -119,12 +120,65 @@
           <span>排行榜</span>
         </button>
         <button id="btn-start" class="btn-primary btn-dock-play" type="button">开始游戏 🧀</button>
-        <button id="btn-open-controls" class="btn-dock-side" type="button">
-          <span class="dock-btn-icon">📖</span>
-          <span>操作指南</span>
+        <button id="btn-open-skins" class="btn-dock-side" type="button">
+          <span class="dock-btn-icon">🎨</span>
+          <span>皮肤</span>
+          <span id="skins-new-dot" class="dock-new-dot hidden" aria-hidden="true">NEW</span>
         </button>
       </div>
     </footer>
+  </section>
+
+  <!-- 实时 3D 换装衣橱（左半屏通透旋转试穿 + 动作特效预览台，右半屏换装抽屉） -->
+  <section id="modal-skins" class="skins-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="skins-title">
+    <!-- 左上角镜头控制栏：缩放 / 暂停自转 / 复位 -->
+    <div class="skins-cam-tools">
+      <button id="btn-preview-zoom-out" class="preview-tool-btn" type="button" title="拉远镜头" aria-label="拉远镜头">➖</button>
+      <button id="btn-preview-zoom-in" class="preview-tool-btn" type="button" title="近景特写" aria-label="近景特写">➕</button>
+      <button id="btn-preview-spin" class="preview-tool-btn" type="button" title="暂停/恢复自动旋转" aria-label="自动旋转开关">⏸</button>
+      <button id="btn-preview-reset" class="preview-tool-btn" type="button" title="重置视角与状态" aria-label="重置视角与状态">🔄</button>
+    </div>
+
+    <!-- 左下角动作/特效互动预览台 -->
+    <div id="skins-stage-hint" class="skins-stage-hint">
+      <div class="skins-stage-meta">
+        <div id="skins-combo-label" class="skins-combo-label">🐭 经典快递鼠 × 🧀 经典瑞士奶酪</div>
+        <div class="skins-drag-tip">滑屏 360° 旋转俯仰 · 滚轮/捏合缩放</div>
+      </div>
+      <div class="skins-action-bar" role="group" aria-label="预览动作与特效">
+        <button id="btn-preview-run" class="preview-act-btn" type="button">🏃 奔跑</button>
+        <button id="btn-preview-boost" class="preview-act-btn" type="button">⚡ 冲刺</button>
+        <button id="btn-preview-jump" class="preview-act-btn" type="button">⬆ 跳跃</button>
+        <button id="btn-preview-chip" class="preview-act-btn" type="button">💥 撞缺</button>
+      </div>
+    </div>
+
+    <aside class="skins-drawer">
+      <div class="skins-header">
+        <div class="skins-title-wrap">
+          <h2 id="skins-title" class="skins-title">🎨 外观衣橱</h2>
+          <span id="skins-count-badge" class="skins-count-badge">2 / 10</span>
+        </div>
+        <button id="btn-skins-close" class="lb-tool-btn" type="button" title="关闭衣橱" aria-label="关闭衣橱">✕</button>
+      </div>
+
+      <div class="skins-tabs" role="tablist">
+        <button id="tab-skins-mouse" class="skins-tab active" type="button" role="tab" aria-selected="true">🐭 小鼠外观</button>
+        <button id="tab-skins-cheese" class="skins-tab" type="button" role="tab" aria-selected="false">🧀 奶酪轮</button>
+      </div>
+
+      <div id="skins-grid" class="skins-grid"></div>
+
+      <div class="skins-footer">
+        <div class="skins-detail-head">
+          <strong id="skin-detail-name" class="skin-detail-name">经典快递鼠</strong>
+          <span id="skin-detail-state" class="skin-detail-state">已装备</span>
+        </div>
+        <p id="skin-detail-desc" class="skin-detail-desc">暖灰绒毛配标志红围巾与歪戴快递帽。</p>
+        <div id="skin-detail-req" class="skin-detail-req">已解锁 · 可随时装备</div>
+        <button id="btn-skin-equip" class="btn-primary btn-skin-equip" type="button">✓ 正在使用</button>
+      </div>
+    </aside>
   </section>
 
   <!-- 排行榜弹窗（支持在线全服实时榜 + 本地兜底） -->
@@ -262,6 +316,7 @@
       <div id="victory-stars" class="stars-row" aria-label="星级评价"></div>
       <h2 id="victory-rank" class="modal-title" style="font-size:26px;">传奇奶酪杂技大师！</h2>
       <div id="vic-rank-status" class="vic-rank-status">正在同步排行榜成绩…</div>
+      <button id="vic-unlock-banner" class="vic-unlock-banner hidden" type="button"></button>
 
       <div class="stats-grid">
         <div class="stat-box">
@@ -294,6 +349,7 @@
   <!-- 本地离线 Three.js 与模块化脚本（零外网依赖，双击 index.html 与本地服务均可直接运行） -->
   <script src="vendor/three.min.js"></script>
   <script src="js/levels/level1.js"></script>
+  <script src="js/skins.js"></script>
   <script src="js/bgm.js"></script>
   <script src="js/audio.js"></script>
   <script src="js/effects.js"></script>

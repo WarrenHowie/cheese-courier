@@ -189,6 +189,15 @@ window.CheeseCourier.EffectsManager = class EffectsManager {
   }
 
   /**
+   * 同步奶酪轮皮肤配色到撞击飞出的碎块材质
+   */
+  setCheeseColor(hexColor) {
+    if (this.matCheese && typeof hexColor === 'number') {
+      this.matCheese.color.setHex(hexColor);
+    }
+  }
+
+  /**
    * 撞击掉一角奶酪时：飞出一块扇形奶酪缺角 + 若干奶酪碎屑
    */
   spawnCheeseChip(x, y, z, knockVx = 0, knockVz = 0) {

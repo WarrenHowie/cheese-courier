@@ -51,6 +51,31 @@ window.CheeseCourier.UIManager = class UIManager {
 
     this.modalControls = document.getElementById('modal-controls');
 
+    // 实时 3D 皮肤衣橱与新解锁提示
+    this.modalSkins = document.getElementById('modal-skins');
+    this.elSkinsNewDot = document.getElementById('skins-new-dot');
+    this.elSkinsCountBadge = document.getElementById('skins-count-badge');
+    this.elSkinsComboLabel = document.getElementById('skins-combo-label');
+    this.elTabSkinsMouse = document.getElementById('tab-skins-mouse');
+    this.elTabSkinsCheese = document.getElementById('tab-skins-cheese');
+    this.elSkinsGrid = document.getElementById('skins-grid');
+    this.elSkinDetailName = document.getElementById('skin-detail-name');
+    this.elSkinDetailState = document.getElementById('skin-detail-state');
+    this.elSkinDetailDesc = document.getElementById('skin-detail-desc');
+    this.elSkinDetailReq = document.getElementById('skin-detail-req');
+    this.btnSkinEquip = document.getElementById('btn-skin-equip');
+    this.elVicUnlockBanner = document.getElementById('vic-unlock-banner');
+
+    // 衣橱动作与镜头预览控件
+    this.btnPreviewRun = document.getElementById('btn-preview-run');
+    this.btnPreviewBoost = document.getElementById('btn-preview-boost');
+    this.btnPreviewJump = document.getElementById('btn-preview-jump');
+    this.btnPreviewChip = document.getElementById('btn-preview-chip');
+    this.btnPreviewZoomIn = document.getElementById('btn-preview-zoom-in');
+    this.btnPreviewZoomOut = document.getElementById('btn-preview-zoom-out');
+    this.btnPreviewSpin = document.getElementById('btn-preview-spin');
+    this.btnPreviewReset = document.getElementById('btn-preview-reset');
+
     this.elTouchControls = document.getElementById('touch-controls');
     this.btnTouchBoost = document.getElementById('btn-touch-boost');
     this.elTouchBoostRing = document.getElementById('touch-boost-ring');
@@ -90,10 +115,30 @@ window.CheeseCourier.UIManager = class UIManager {
     document.getElementById('btn-victory-leaderboard').addEventListener('click', () => this.cb.onOpenLeaderboard(false));
     document.getElementById('btn-victory-home').addEventListener('click', () => this.cb.onReturnHome());
 
-    // 待开始大厅：排行榜、操作指南、快捷改昵称
+    // 待开始大厅：排行榜、皮肤衣橱、操作指南、快捷改昵称
     document.getElementById('btn-open-leaderboard').addEventListener('click', () => this.cb.onOpenLeaderboard(false));
     document.getElementById('btn-title-profile').addEventListener('click', () => this.cb.onOpenLeaderboard(true));
     document.getElementById('btn-open-controls').addEventListener('click', () => this.openControlsModal());
+    document.getElementById('btn-open-skins').addEventListener('click', () => this.cb.onOpenSkins());
+
+    // 实时 3D 皮肤衣橱按钮
+    document.getElementById('btn-skins-close').addEventListener('click', () => this.cb.onCloseSkins());
+    this.elTabSkinsMouse.addEventListener('click', () => this.cb.onSelectSkinTab('mouse'));
+    this.elTabSkinsCheese.addEventListener('click', () => this.cb.onSelectSkinTab('cheese'));
+    this.btnSkinEquip.addEventListener('click', () => this.cb.onEquipSelectedSkin());
+    if (this.elVicUnlockBanner) {
+      this.elVicUnlockBanner.addEventListener('click', () => this.cb.onOpenSkinsFromVictory());
+    }
+
+    // 皮肤动作与镜头互动预览事件
+    this.btnPreviewRun.addEventListener('click', () => this.cb.onPreviewAction('run'));
+    this.btnPreviewBoost.addEventListener('click', () => this.cb.onPreviewAction('boost'));
+    this.btnPreviewJump.addEventListener('click', () => this.cb.onPreviewAction('jump'));
+    this.btnPreviewChip.addEventListener('click', () => this.cb.onPreviewAction('chip'));
+    this.btnPreviewZoomIn.addEventListener('click', () => this.cb.onPreviewCamera('zoomIn'));
+    this.btnPreviewZoomOut.addEventListener('click', () => this.cb.onPreviewCamera('zoomOut'));
+    this.btnPreviewSpin.addEventListener('click', () => this.cb.onPreviewCamera('toggleSpin'));
+    this.btnPreviewReset.addEventListener('click', () => this.cb.onPreviewCamera('reset'));
 
     // 排行榜子弹窗按钮
     document.getElementById('btn-lb-close').addEventListener('click', () => this.closeSubModals());
@@ -167,24 +212,171 @@ window.CheeseCourier.UIManager = class UIManager {
   }
 
   hasOpenSubModal() {
-    return !this.modalLeaderboard.classList.contains('hidden') || !this.modalControls.classList.contains('hidden');
+    return (
+      !this.modalLeaderboard.classList.contains('hidden') ||
+      !this.modalControls.classList.contains('hidden') ||
+      (this.modalSkins && !this.modalSkins.classList.contains('hidden'))
+    );
+  }
+
+  isSkinsOpen() {
+    return !!(this.modalSkins && !this.modalSkins.classList.contains('hidden'));
   }
 
   openControlsModal() {
     this.modalLeaderboard.classList.add('hidden');
+    if (this.modalSkins) this.modalSkins.classList.add('hidden');
+    this.screenStart.classList.remove('wardrobe-active');
     this.modalControls.classList.remove('hidden');
   }
 
   openLeaderboardModal(focusNameEditor = false) {
     this.modalControls.classList.add('hidden');
+    if (this.modalSkins) this.modalSkins.classList.add('hidden');
+    this.screenStart.classList.remove('wardrobe-active');
     this.modalLeaderboard.classList.remove('hidden');
     this.toggleNameEditor(!!focusNameEditor);
+  }
+
+  openSkinsModal() {
+    this.modalControls.classList.add('hidden');
+    this.modalLeaderboard.classList.add('hidden');
+    if (this.modalSkins) this.modalSkins.classList.remove('hidden');
+    this.screenStart.classList.add('wardrobe-active');
+  }
+
+  closeSkinsModal() {
+    if (this.modalSkins) this.modalSkins.classList.add('hidden');
+    this.screenStart.classList.remove('wardrobe-active');
   }
 
   closeSubModals() {
     this.toggleNameEditor(false);
     this.modalLeaderboard.classList.add('hidden');
     this.modalControls.classList.add('hidden');
+    this.closeSkinsModal();
+  }
+
+  syncSkinsBadge(hasUnseen) {
+    if (this.elSkinsNewDot) {
+      this.elSkinsNewDot.classList.toggle('hidden', !hasUnseen);
+    }
+  }
+
+  syncPreviewControls({ mode, autoSpin, integrity, maxIntegrity }) {
+    if (!this.btnPreviewRun) return;
+    this.btnPreviewRun.classList.toggle('active', mode === 'run');
+    this.btnPreviewBoost.classList.toggle('active', mode === 'boost');
+    this.btnPreviewSpin.textContent = autoSpin ? '⏸' : '▶';
+    this.btnPreviewSpin.classList.toggle('active', !autoSpin);
+    this.btnPreviewSpin.title = autoSpin ? '暂停自动旋转' : '恢复自动旋转';
+    if (integrity <= 1) {
+      this.btnPreviewChip.textContent = '✨ 修复';
+    } else if (integrity < maxIntegrity) {
+      this.btnPreviewChip.textContent = `💥 撞缺(${integrity})`;
+    } else {
+      this.btnPreviewChip.textContent = '💥 撞缺';
+    }
+  }
+
+  setVictoryNewSkins(newlyUnlocked) {
+    if (!this.elVicUnlockBanner) return;
+    if (!newlyUnlocked || newlyUnlocked.length === 0) {
+      this.elVicUnlockBanner.classList.add('hidden');
+      this.elVicUnlockBanner.textContent = '';
+      return;
+    }
+    const names = newlyUnlocked.map((s) => `${s.icon}${s.name}`).join('、');
+    this.elVicUnlockBanner.textContent = `🎁 新解锁外观：${names} · 点此试穿 →`;
+    this.elVicUnlockBanner.classList.remove('hidden');
+  }
+
+  renderSkinsWardrobe({
+    activeTab,
+    items,
+    selectedId,
+    equippedMouse,
+    equippedCheese,
+    previewMouse,
+    previewCheese,
+    unlockedCount,
+    totalCount,
+    isUnlockedFn,
+    progressHintFn,
+    onPreviewItem
+  }) {
+    this.elSkinsCountBadge.textContent = `${unlockedCount} / ${totalCount}`;
+    this.elSkinsComboLabel.textContent = `${previewMouse.icon} ${previewMouse.name} × ${previewCheese.icon} ${previewCheese.name}`;
+
+    const isMouseTab = activeTab === 'mouse';
+    this.elTabSkinsMouse.classList.toggle('active', isMouseTab);
+    this.elTabSkinsMouse.setAttribute('aria-selected', String(isMouseTab));
+    this.elTabSkinsCheese.classList.toggle('active', !isMouseTab);
+    this.elTabSkinsCheese.setAttribute('aria-selected', String(!isMouseTab));
+
+    const equippedId = isMouseTab ? equippedMouse.id : equippedCheese.id;
+    let selectedSkin = items.find((s) => s.id === selectedId) || items[0];
+
+    this.elSkinsGrid.innerHTML = '';
+    items.forEach((skin) => {
+      const unlocked = isUnlockedFn(skin.category, skin.id);
+      const isEquipped = skin.id === equippedId;
+      const isSelected = skin.id === selectedSkin.id;
+
+      const card = document.createElement('button');
+      card.type = 'button';
+      card.className = `skin-card${isSelected ? ' selected' : ''}${unlocked ? '' : ' locked'}`;
+
+      const swatch = document.createElement('div');
+      swatch.className = 'skin-swatch';
+      const [c0, c1, c2] = skin.swatch || ['#ffe066', '#f5c22c', '#a86607'];
+      swatch.style.background = `linear-gradient(135deg, ${c0} 0%, ${c1} 58%, ${c2} 100%)`;
+      swatch.textContent = skin.icon;
+
+      const nameEl = document.createElement('div');
+      nameEl.className = 'skin-card-name';
+      nameEl.textContent = skin.name;
+
+      card.appendChild(swatch);
+      card.appendChild(nameEl);
+
+      if (isEquipped) {
+        const b = document.createElement('span');
+        b.className = 'skin-card-badge equipped';
+        b.textContent = '使用中';
+        card.appendChild(b);
+      } else if (!unlocked) {
+        const b = document.createElement('span');
+        b.className = 'skin-card-badge locked';
+        b.textContent = '🔒';
+        card.appendChild(b);
+      }
+
+      card.addEventListener('click', () => onPreviewItem(skin.category, skin.id));
+      this.elSkinsGrid.appendChild(card);
+    });
+
+    const selUnlocked = isUnlockedFn(selectedSkin.category, selectedSkin.id);
+    const selEquipped = selectedSkin.id === equippedId;
+
+    this.elSkinDetailName.textContent = `${selectedSkin.icon} ${selectedSkin.name}`;
+    this.elSkinDetailDesc.textContent = selectedSkin.desc;
+    this.elSkinDetailReq.textContent = progressHintFn(selectedSkin);
+
+    this.elSkinDetailState.classList.toggle('locked', !selUnlocked);
+    if (selEquipped) {
+      this.elSkinDetailState.textContent = '已装备';
+      this.btnSkinEquip.disabled = true;
+      this.btnSkinEquip.textContent = '✓ 正在使用';
+    } else if (selUnlocked) {
+      this.elSkinDetailState.textContent = '已解锁';
+      this.btnSkinEquip.disabled = false;
+      this.btnSkinEquip.textContent = '✨ 装备此皮肤';
+    } else {
+      this.elSkinDetailState.textContent = '试穿中 · 未解锁';
+      this.btnSkinEquip.disabled = true;
+      this.btnSkinEquip.textContent = '🔒 完成条件后解锁';
+    }
   }
 
   toggleNameEditor(show) {

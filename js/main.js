@@ -100,6 +100,27 @@ window.CheeseCourier.GameApp = class GameApp {
       pinchLastDist: 0
     };
 
+    // 实时 3D 衣橱试穿与动作特效预览状态（左半屏特写 + 360° 旋转/俯仰/缩放 + 动作试看）
+    this.wardrobe = {
+      tab: 'mouse',
+      previewMouseId: 'classic',
+      previewCheeseId: 'swiss',
+      yawOffset: 0.68,
+      pitchOffset: 0.16,
+      dist: 2.18,
+      minDist: 1.42,
+      maxDist: 3.25,
+      autoSpin: true,
+      mode: 'idle', // 'idle' | 'run' | 'boost'
+      vfxTimer: 0,
+      dragging: false,
+      lastX: 0,
+      lastY: 0,
+      touches: new Map(),
+      pinchLastDist: 0
+    };
+    this.lastNewlyUnlockedSkins = [];
+
     this._initRenderer();
     this._initWorld();
     this._initUI();
@@ -277,11 +298,28 @@ window.CheeseCourier.GameApp = class GameApp {
     const perfOpts = { mobile: this.isMobilePerf };
     this.audio = new window.CheeseCourier.AudioEngine();
     this.leaderboard = new window.CheeseCourier.LeaderboardService();
+    this.skins = new window.CheeseCourier.SkinManager();
+    this.skins.syncFromPersonalBest(this.leaderboard.getPersonalBest(this.level.id));
     this.kitchen = new window.CheeseCourier.KitchenScene(this.scene, this.level, perfOpts);
     this.effects = new window.CheeseCourier.EffectsManager(this.scene, perfOpts);
     this.effects.initGoalStars(this.level.goal);
     this.player = new window.CheeseCourier.Player(this.scene, this.level);
     this.obstacles = new window.CheeseCourier.ObstacleManager(this.scene, this.level, perfOpts);
+
+    const eq = this.skins.getEquipped();
+    this.wardrobe.previewMouseId = eq.mouse.id;
+    this.wardrobe.previewCheeseId = eq.cheese.id;
+    this._applySkinLoadout(eq.mouse, eq.cheese);
+  }
+
+  _applySkinLoadout(mouseSkin, cheeseSkin) {
+    if (mouseSkin) this.player.applyMouseSkin(mouseSkin);
+    if (cheeseSkin) {
+      this.player.applyCheeseSkin(cheeseSkin);
+      if (cheeseSkin.palette && typeof cheeseSkin.palette.chipColor === 'number') {
+        this.effects.setCheeseColor(cheeseSkin.palette.chipColor);
+      }
+    }
   }
 
   _initUI() {
@@ -295,10 +333,18 @@ window.CheeseCourier.GameApp = class GameApp {
       onToggleBgm: () => this.audio.toggleBgm(),
       onOpenLeaderboard: (editName) => this.openLeaderboard(editName),
       onRefreshLeaderboard: () => this.refreshLeaderboard(),
-      onSavePlayerName: (rawName) => this.savePlayerName(rawName)
+      onSavePlayerName: (rawName) => this.savePlayerName(rawName),
+      onOpenSkins: () => this.openSkins(),
+      onCloseSkins: () => this.closeSkins(),
+      onSelectSkinTab: (tab) => this.selectSkinTab(tab),
+      onEquipSelectedSkin: () => this.equipSelectedSkin(),
+      onOpenSkinsFromVictory: () => this.openSkinsFromVictory(),
+      onPreviewAction: (action) => this.handlePreviewAction(action),
+      onPreviewCamera: (cmd) => this.handlePreviewCamera(cmd)
     });
     this.ui.syncMute(this.audio.muted);
     this.ui.syncBgm(this.audio.bgmEnabled);
+    this.ui.syncSkinsBadge(this.skins.hasUnseen());
     this.ui.syncPlayerProfile(
       this.leaderboard.getPlayerName(),
       this.leaderboard.getPersonalBest(this.level.id)
@@ -334,14 +380,181 @@ window.CheeseCourier.GameApp = class GameApp {
     }
   }
 
+  openSkins(focusSkin = null) {
+    this.audio.unlock();
+    this.skins.markAllSeen();
+    this.ui.syncSkinsBadge(false);
+
+    const eq = this.skins.getEquipped();
+    this.wardrobe.previewMouseId = eq.mouse.id;
+    this.wardrobe.previewCheeseId = eq.cheese.id;
+    this.wardrobe.yawOffset = 0.62;
+    this.wardrobe.pitchOffset = 0.16;
+    this.wardrobe.dist = 2.18;
+    this.wardrobe.autoSpin = true;
+    this.wardrobe.mode = 'idle';
+    this.wardrobe.vfxTimer = 0;
+    this.wardrobe.dragging = false;
+    this.wardrobe.touches.clear();
+    this.wardrobe.pinchLastDist = 0;
+
+    if (focusSkin && focusSkin.category) {
+      this.wardrobe.tab = focusSkin.category;
+      if (focusSkin.category === 'mouse') this.wardrobe.previewMouseId = focusSkin.id;
+      else this.wardrobe.previewCheeseId = focusSkin.id;
+    }
+
+    this.player.resetTo(this.level.spawn, false);
+    this.player.invulnTimer = 0;
+    this._applyWardrobePreview();
+    this.ui.openSkinsModal();
+    this._renderWardrobe();
+    this._syncPreviewUI();
+  }
+
+  closeSkins() {
+    this.wardrobe.dragging = false;
+    this.wardrobe.touches.clear();
+    this.wardrobe.pinchLastDist = 0;
+    this.wardrobe.mode = 'idle';
+    this.ui.setBoostEffect(false);
+    this.audio.setBgmDynamics({ urgent: false, boosting: false });
+    this.effects.clearTransient();
+    const eq = this.skins.getEquipped();
+    this._applySkinLoadout(eq.mouse, eq.cheese);
+    this.player.resetTo(this.level.spawn, false);
+    this.player.invulnTimer = 0;
+    this.ui.closeSkinsModal();
+  }
+
+  handlePreviewAction(action) {
+    if (!this.ui.isSkinsOpen()) return;
+    this.audio.unlock();
+    if (action === 'run') {
+      this.wardrobe.mode = this.wardrobe.mode === 'run' ? 'idle' : 'run';
+      this.ui.setBoostEffect(false);
+    } else if (action === 'boost') {
+      const nextBoost = this.wardrobe.mode !== 'boost';
+      this.wardrobe.mode = nextBoost ? 'boost' : 'idle';
+      this.wardrobe.vfxTimer = 0;
+      this.ui.setBoostEffect(nextBoost);
+      if (nextBoost) this.audio.playBoost();
+    } else if (action === 'jump') {
+      this.player.triggerPreviewJump(this.audio, this.effects);
+    } else if (action === 'chip') {
+      this.player.triggerPreviewChip(this.audio, this.effects);
+    }
+    this._syncPreviewUI();
+  }
+
+  handlePreviewCamera(cmd) {
+    if (!this.ui.isSkinsOpen()) return;
+    if (cmd === 'zoomIn') {
+      this.wardrobe.dist = Math.max(this.wardrobe.minDist, this.wardrobe.dist - 0.3);
+    } else if (cmd === 'zoomOut') {
+      this.wardrobe.dist = Math.min(this.wardrobe.maxDist, this.wardrobe.dist + 0.3);
+    } else if (cmd === 'toggleSpin') {
+      this.wardrobe.autoSpin = !this.wardrobe.autoSpin;
+    } else if (cmd === 'reset') {
+      this.wardrobe.yawOffset = 0.62;
+      this.wardrobe.pitchOffset = 0.16;
+      this.wardrobe.dist = 2.18;
+      this.wardrobe.autoSpin = true;
+      this.wardrobe.mode = 'idle';
+      this.wardrobe.vfxTimer = 0;
+      this.ui.setBoostEffect(false);
+      this.effects.clearTransient();
+      this.player.resetTo(this.level.spawn, false);
+      this.player.invulnTimer = 0;
+    }
+    this._syncPreviewUI();
+  }
+
+  _syncPreviewUI() {
+    this.ui.syncPreviewControls({
+      mode: this.wardrobe.mode,
+      autoSpin: this.wardrobe.autoSpin,
+      integrity: this.player.integrity,
+      maxIntegrity: this.player.maxIntegrity
+    });
+  }
+
+  openSkinsFromVictory() {
+    const firstNew = this.lastNewlyUnlockedSkins && this.lastNewlyUnlockedSkins[0]
+      ? this.lastNewlyUnlockedSkins[0]
+      : null;
+    this.returnToTitle();
+    this.openSkins(firstNew);
+  }
+
+  selectSkinTab(tab) {
+    this.wardrobe.tab = tab === 'cheese' ? 'cheese' : 'mouse';
+    this._renderWardrobe();
+  }
+
+  previewSkin(category, id) {
+    this.audio.unlock();
+    if (category === 'mouse') {
+      this.wardrobe.previewMouseId = id;
+    } else {
+      this.wardrobe.previewCheeseId = id;
+    }
+    this._applyWardrobePreview();
+    this._renderWardrobe();
+  }
+
+  equipSelectedSkin() {
+    const category = this.wardrobe.tab;
+    const id = category === 'mouse' ? this.wardrobe.previewMouseId : this.wardrobe.previewCheeseId;
+    if (!this.skins.equip(category, id)) return;
+
+    const eq = this.skins.getEquipped();
+    this._applySkinLoadout(eq.mouse, eq.cheese);
+    this.audio.playCheckpoint();
+    const p = this.player.pos;
+    this.effects.spawnBreadcrumbBurst(p.x, p.y + 0.52, p.z);
+    this._renderWardrobe();
+  }
+
+  _applyWardrobePreview() {
+    const m = this.skins.getMouseSkin(this.wardrobe.previewMouseId) || this.skins.getEquipped().mouse;
+    const c = this.skins.getCheeseSkin(this.wardrobe.previewCheeseId) || this.skins.getEquipped().cheese;
+    this._applySkinLoadout(m, c);
+  }
+
+  _renderWardrobe() {
+    const eq = this.skins.getEquipped();
+    const previewMouse = this.skins.getMouseSkin(this.wardrobe.previewMouseId) || eq.mouse;
+    const previewCheese = this.skins.getCheeseSkin(this.wardrobe.previewCheeseId) || eq.cheese;
+    const isMouseTab = this.wardrobe.tab === 'mouse';
+
+    this.ui.renderSkinsWardrobe({
+      activeTab: this.wardrobe.tab,
+      items: isMouseTab ? this.skins.mouseSkins : this.skins.cheeseSkins,
+      selectedId: isMouseTab ? previewMouse.id : previewCheese.id,
+      equippedMouse: eq.mouse,
+      equippedCheese: eq.cheese,
+      previewMouse,
+      previewCheese,
+      unlockedCount: this.skins.getUnlockedCount(),
+      totalCount: this.skins.getTotalCount(),
+      isUnlockedFn: (cat, id) => this.skins.isUnlocked(cat, id),
+      progressHintFn: (skin) => this.skins.getProgressHint(skin),
+      onPreviewItem: (cat, id) => this.previewSkin(cat, id)
+    });
+  }
+
   returnToTitle() {
     this._resetAllInputs();
     this.audio.updateRoll(0, false);
     this.audio.setBgmMode('title');
     this.effects.clearTransient();
     this.obstacles.resetAll();
+    const eq = this.skins.getEquipped();
+    this._applySkinLoadout(eq.mouse, eq.cheese);
     this.player.resetTo(this.level.spawn, false);
     this.state = 'start';
+    this.ui.syncSkinsBadge(this.skins.hasUnseen());
     this.ui.syncPlayerProfile(
       this.leaderboard.getPlayerName(),
       this.leaderboard.getPersonalBest(this.level.id)
@@ -373,7 +586,8 @@ window.CheeseCourier.GameApp = class GameApp {
 
       const code = e.code;
       if (code === 'Escape' && this.ui.hasOpenSubModal()) {
-        this.ui.closeSubModals();
+        if (this.ui.isSkinsOpen()) this.closeSkins();
+        else this.ui.closeSubModals();
         return;
       }
       if (this.ui.hasOpenSubModal()) {
@@ -440,9 +654,17 @@ window.CheeseCourier.GameApp = class GameApp {
     this.canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
     this.canvas.addEventListener('mousedown', (e) => {
-      if (this.state !== 'playing') return;
       if (performance.now() - this.touchState.lastTouchTime < 600) return;
       if (e.button !== 0 && e.button !== 2) return;
+      if (this.state === 'start' && this.ui.isSkinsOpen()) {
+        const pt = this._toStagePoint(e.clientX, e.clientY);
+        this.wardrobe.dragging = true;
+        this.wardrobe.lastX = pt.x;
+        this.wardrobe.lastY = pt.y;
+        this.canvas.classList.add('dragging');
+        return;
+      }
+      if (this.state !== 'playing') return;
       this.audio.unlock();
       this.isDraggingCam = true;
       const pt = this._toStagePoint(e.clientX, e.clientY);
@@ -453,6 +675,16 @@ window.CheeseCourier.GameApp = class GameApp {
     });
 
     window.addEventListener('mousemove', (e) => {
+      if (this.wardrobe.dragging && this.state === 'start' && this.ui.isSkinsOpen()) {
+        const pt = this._toStagePoint(e.clientX, e.clientY);
+        const dx = pt.x - this.wardrobe.lastX;
+        const dy = pt.y - this.wardrobe.lastY;
+        this.wardrobe.lastX = pt.x;
+        this.wardrobe.lastY = pt.y;
+        this.wardrobe.yawOffset -= dx * 0.011;
+        this.wardrobe.pitchOffset = Math.max(-0.14, Math.min(0.62, this.wardrobe.pitchOffset + dy * 0.006));
+        return;
+      }
       if (!this.isDraggingCam || this.state !== 'playing') return;
       if (this.touchState.camTouches.size > 0) return;
       const pt = this._toStagePoint(e.clientX, e.clientY);
@@ -468,14 +700,26 @@ window.CheeseCourier.GameApp = class GameApp {
     });
 
     const endDrag = () => {
+      if (this.wardrobe.dragging) {
+        this.wardrobe.dragging = false;
+        this.canvas.classList.remove('dragging');
+      }
       if (!this.isDraggingCam) return;
       this.isDraggingCam = false;
       this.canvas.classList.remove('dragging');
     };
     window.addEventListener('mouseup', endDrag);
 
-    // 3. 滚轮微调镜头远近（贴近低机位区间）
+    // 3. 滚轮微调镜头远近（支持游戏中低机位区间 + 衣橱近景特写缩放）
     this.canvas.addEventListener('wheel', (e) => {
+      if (this.state === 'start' && this.ui.isSkinsOpen()) {
+        e.preventDefault();
+        this.wardrobe.dist = Math.max(
+          this.wardrobe.minDist,
+          Math.min(this.wardrobe.maxDist, this.wardrobe.dist + e.deltaY * 0.002)
+        );
+        return;
+      }
       if (this.state !== 'playing') return;
       e.preventDefault();
       this.camDist = Math.max(this.minDist, Math.min(this.maxDist, this.camDist + e.deltaY * 0.0022));
@@ -515,6 +759,11 @@ window.CheeseCourier.GameApp = class GameApp {
     this.input.moveY = 0;
 
     this.isDraggingCam = false;
+    if (this.wardrobe) {
+      this.wardrobe.dragging = false;
+      this.wardrobe.touches.clear();
+      this.wardrobe.pinchLastDist = 0;
+    }
     this.canvas.classList.remove('dragging');
 
     const ts = this.touchState;
@@ -723,8 +972,29 @@ window.CheeseCourier.GameApp = class GameApp {
       return Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
     };
 
+    const getWardrobePinchDist = () => {
+      const pts = Array.from(this.wardrobe.touches.values());
+      if (pts.length < 2) return 0;
+      return Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+    };
+
     this.canvas.addEventListener('touchstart', (e) => {
       this.touchState.lastTouchTime = performance.now();
+      if (this.state === 'start' && this.ui.isSkinsOpen()) {
+        e.preventDefault();
+        for (let i = 0; i < e.changedTouches.length; i++) {
+          const t = e.changedTouches[i];
+          if (this.wardrobe.touches.size < 2) {
+            const pt = this._toStagePoint(t.clientX, t.clientY);
+            this.wardrobe.touches.set(t.identifier, { x: pt.x, y: pt.y });
+          }
+        }
+        if (this.wardrobe.touches.size >= 1) this.wardrobe.dragging = true;
+        if (this.wardrobe.touches.size === 2) {
+          this.wardrobe.pinchLastDist = getWardrobePinchDist();
+        }
+        return;
+      }
       if (this.state !== 'playing') return;
       e.preventDefault();
       this.audio.unlock();
@@ -751,6 +1021,43 @@ window.CheeseCourier.GameApp = class GameApp {
     }, { passive: false });
 
     this.canvas.addEventListener('touchmove', (e) => {
+      if (this.state === 'start' && this.ui.isSkinsOpen() && this.wardrobe.touches.size > 0) {
+        e.preventDefault();
+        if (this.wardrobe.touches.size === 1) {
+          for (let i = 0; i < e.changedTouches.length; i++) {
+            const t = e.changedTouches[i];
+            const prev = this.wardrobe.touches.get(t.identifier);
+            if (!prev) continue;
+            const pt = this._toStagePoint(t.clientX, t.clientY);
+            const dx = pt.x - prev.x;
+            const dy = pt.y - prev.y;
+            prev.x = pt.x;
+            prev.y = pt.y;
+            this.wardrobe.yawOffset -= dx * 0.0125;
+            this.wardrobe.pitchOffset = Math.max(-0.14, Math.min(0.62, this.wardrobe.pitchOffset + dy * 0.0068));
+          }
+        } else if (this.wardrobe.touches.size === 2) {
+          for (let i = 0; i < e.changedTouches.length; i++) {
+            const t = e.changedTouches[i];
+            const prev = this.wardrobe.touches.get(t.identifier);
+            if (prev) {
+              const pt = this._toStagePoint(t.clientX, t.clientY);
+              prev.x = pt.x;
+              prev.y = pt.y;
+            }
+          }
+          const curDist = getWardrobePinchDist();
+          if (this.wardrobe.pinchLastDist > 0 && curDist > 0) {
+            const delta = curDist - this.wardrobe.pinchLastDist;
+            this.wardrobe.dist = Math.max(
+              this.wardrobe.minDist,
+              Math.min(this.wardrobe.maxDist, this.wardrobe.dist - delta * 0.0085)
+            );
+          }
+          this.wardrobe.pinchLastDist = curDist;
+        }
+        return;
+      }
       const ts = this.touchState;
       if (this.state !== 'playing' || ts.camTouches.size === 0) return;
       e.preventDefault();
@@ -791,6 +1098,13 @@ window.CheeseCourier.GameApp = class GameApp {
     }, { passive: false });
 
     const onCanvasTouchEnd = (e) => {
+      if (this.wardrobe.touches.size > 0) {
+        for (let i = 0; i < e.changedTouches.length; i++) {
+          this.wardrobe.touches.delete(e.changedTouches[i].identifier);
+        }
+        if (this.wardrobe.touches.size < 2) this.wardrobe.pinchLastDist = 0;
+        if (this.wardrobe.touches.size === 0) this.wardrobe.dragging = false;
+      }
       const ts = this.touchState;
       for (let i = 0; i < e.changedTouches.length; i++) {
         ts.camTouches.delete(e.changedTouches[i].identifier);
@@ -811,6 +1125,8 @@ window.CheeseCourier.GameApp = class GameApp {
       document.activeElement.blur();
     }
     this._resetAllInputs();
+    this.wardrobe.mode = 'idle';
+    this.ui.setBoostEffect(false);
     this.audio.unlock();
     this.audio.crumbCombo = 0;
     this.audio.lastCrumbTime = 0;
@@ -828,7 +1144,9 @@ window.CheeseCourier.GameApp = class GameApp {
       yaw: this.level.spawn.yaw
     };
 
-    // 彻底清空上一局残留的所有粒子与彩纸！
+    // 彻底清空上一局残留的所有粒子与彩纸，并确保以已装备皮肤开局！
+    const eq = this.skins.getEquipped();
+    this._applySkinLoadout(eq.mouse, eq.cheese);
     this.effects.clearTransient();
     this.obstacles.resetAll();
     this.player.resetTo(this.level.spawn, false);
@@ -1001,17 +1319,57 @@ window.CheeseCourier.GameApp = class GameApp {
 
   _updateCamera(dt) {
     if (this.state === 'start') {
+      const p = this.player.pos;
+      if (this.ui && this.ui.isSkinsOpen()) {
+        // 实时 3D 换装特写转盘：支持自动/手动 360° 旋转、俯仰调节与滚轮/捏合缩放！
+        if (!this.wardrobe.dragging && this.wardrobe.autoSpin) {
+          this.wardrobe.yawOffset += dt * 0.34;
+        }
+        const angle = this.wardrobe.yawOffset;
+        const pitch = this.wardrobe.pitchOffset;
+        const isPortraitDrawer = this.camera.aspect < 1;
+        const baseDist = isPortraitDrawer ? this.wardrobe.dist + 0.35 : this.wardrobe.dist;
+        const dist = baseDist + (this.wardrobe.mode === 'boost' ? 0.24 : 0);
+        const halfW = dist * Math.tan(THREE.MathUtils.degToRad(this.camera.fov * 0.5)) * this.camera.aspect;
+        const shiftRight = isPortraitDrawer ? 0 : halfW * 0.44;
+        const shiftDown = isPortraitDrawer ? 0.36 : 0;
+
+        // 相机右方向向量 R = (cos(angle), 0, -sin(angle))
+        const rx = Math.cos(angle);
+        const rz = -Math.sin(angle);
+        const focusY = this.level.spawn.y + this.player.wheelRadius + 0.44;
+        const targetLook = this._camLookTarget.set(
+          p.x + rx * shiftRight,
+          focusY - shiftDown,
+          p.z + rz * shiftRight
+        );
+        const cosP = Math.cos(pitch);
+        const targetPos = this._camIdeal.set(
+          targetLook.x + Math.sin(angle) * cosP * dist,
+          targetLook.y + Math.sin(pitch) * dist + 0.14,
+          targetLook.z + Math.cos(angle) * cosP * dist
+        );
+        const alpha = 1 - Math.exp(-10.5 * dt);
+        this.camPos.lerp(targetPos, alpha);
+        this.camLook.lerp(targetLook, alpha);
+        this.camera.position.copy(this.camPos);
+        this.camera.lookAt(this.camLook);
+        return;
+      }
+
       // 待开始大厅构图：让踩着瑞士奶酪轮的 Q 版小鼠稳稳位于画面 C 位，同时完整展示暖光深夜巨人厨房！
       const t = this.worldTime * 0.34;
-      const p = this.player.pos;
       const angle = 0.88 + Math.sin(t) * 0.42;
       const startDist = this.camera.aspect < 1 ? 3.2 : 2.68;
-      this.camPos.set(
+      const targetPos = this._camIdeal.set(
         p.x + Math.sin(angle) * startDist,
         p.y + 0.96 + Math.cos(t * 0.75) * 0.1,
         p.z + Math.cos(angle) * startDist
       );
-      this.camLook.set(p.x - 0.1, p.y + 0.44, p.z - 0.45);
+      const targetLook = this._camLookTarget.set(p.x - 0.1, p.y + 0.44, p.z - 0.45);
+      const alpha = 1 - Math.exp(-7.5 * dt);
+      this.camPos.lerp(targetPos, alpha);
+      this.camLook.lerp(targetLook, alpha);
       this.camera.position.copy(this.camPos);
       this.camera.lookAt(this.camLook);
       return;
@@ -1205,6 +1563,14 @@ window.CheeseCourier.GameApp = class GameApp {
         this.state = 'victory';
         const effectiveIntegrity = this._computeEffectiveIntegrity();
         const stars = this._computeStars(effectiveIntegrity);
+        const newlyUnlocked = this.skins.recordVictory({
+          stars,
+          elapsed: this.elapsed,
+          crumbs: this.crumbsCollected
+        });
+        this.lastNewlyUnlockedSkins = newlyUnlocked;
+        this.ui.syncSkinsBadge(this.skins.hasUnseen());
+        this.ui.setVictoryNewSkins(newlyUnlocked);
         this.ui.showVictory({
           stars,
           elapsed: this.elapsed,
@@ -1225,9 +1591,14 @@ window.CheeseCourier.GameApp = class GameApp {
         });
       }
     } else if (this.state === 'start') {
-      this.player.wheelSpinX -= 0.55 * dt;
-      this.player.stepPhase += 1.9 * dt;
-      this.player._syncTransforms(this.worldTime, 1.0);
+      if (this.ui && this.ui.isSkinsOpen()) {
+        this.player.updateWardrobePreview(dt, this.worldTime, this.wardrobe, this.audio, this.effects);
+        this.audio.setBgmDynamics({ urgent: false, boosting: this.wardrobe.mode === 'boost' });
+      } else {
+        this.player.wheelSpinX -= 0.55 * dt;
+        this.player.stepPhase += 1.9 * dt;
+        this.player._syncTransforms(this.worldTime, 1.0);
+      }
       this.obstacles.update(dt, this.worldTime, this.player, this.effects, this.audio, true);
     }
 
