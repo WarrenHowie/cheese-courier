@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>奶酪快递 · Cheese Courier</title>
+  <meta name="description" content="原创 3D 卡通低多边形网页小游戏：站在大奶酪轮上的小老鼠深夜穿越温馨厨房，避开障碍滚进墙角老鼠洞！" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='26' fill='%23f4c430' stroke='%238c5a08' stroke-width='4'/%3E%3Ccircle cx='24' cy='26' r='5' fill='%23c2810c'/%3E%3Ccircle cx='40' cy='36' r='4' fill='%23c2810c'/%3E%3Ccircle cx='28' cy='43' r='3.5' fill='%23c2810c'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <!-- 3D WebGL 画布 -->
+  <canvas id="game-canvas"></canvas>
+
+  <!-- Shift 加速速度线叠加层 -->
+  <div id="speed-lines" aria-hidden="true"></div>
+
+  <!-- 游戏中 HUD（左上角显示计时、面包屑、奶酪完整度、加速条） -->
+  <div id="hud" class="hidden">
+    <div class="hud-top-left">
+      <div class="hud-row">
+        <span class="hud-label">⏱ 计时</span>
+        <span id="hud-timer" class="hud-val">00:00 / 剩 120s</span>
+      </div>
+      <div class="hud-row">
+        <span class="hud-label">🍞 面包屑</span>
+        <span id="hud-crumbs" class="hud-val">0 / 24</span>
+      </div>
+      <div class="hud-row">
+        <span class="hud-label">🧀 奶酪完整</span>
+        <span id="hud-integrity" class="integrity-group"></span>
+      </div>
+      <div class="hud-row">
+        <span class="hud-label">⚡ 加速</span>
+        <div class="boost-track">
+          <div id="hud-boost-fill"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="hud-top-right">
+      <span class="hud-pill hud-cam-hint">🎥 拖拽 / Q E 转视角</span>
+      <span id="hud-fps" class="hud-pill">60 FPS</span>
+      <button id="btn-mute-hud" class="hud-pill hud-icon-btn" type="button" title="开关音效">🔊</button>
+      <button id="btn-pause-hud" class="hud-pill hud-icon-btn" type="button" title="暂停 (Esc)">⏸ 暂停</button>
+    </div>
+  </div>
+
+  <!-- 教学提示 / 检查点激活横幅 -->
+  <div id="toast-banner" role="status" aria-live="polite">
+    <div id="toast-title">欢迎来到深夜巨人厨房</div>
+    <div id="toast-text">WASD 随视角滚动 · 鼠标拖拽或 Q/E 旋转 360° 视角</div>
+  </div>
+
+  <!-- 开始画面 -->
+  <section id="screen-start" class="overlay-screen">
+    <div class="modal-card">
+      <span class="game-badge">第 1 关 · 深夜巨人厨房</span>
+      <h1 class="modal-title">奶酪快递</h1>
+      <p class="modal-subtitle">
+        Cheese Courier — 化身微小快递鼠踩着大奶酪轮闯入巨人厨房，避开重重厨具障碍，把奶酪安全滚进墙角暖光老鼠洞！
+      </p>
+
+      <div class="controls-grid">
+        <div class="ctrl-item">
+          <span class="ctrl-key">W A S D / ↑↓←→</span>
+          <span class="ctrl-desc">相对当前视角滚动与转向</span>
+        </div>
+        <div class="ctrl-item">
+          <span class="ctrl-key">鼠标拖拽 / Q E</span>
+          <span class="ctrl-desc">360° 旋转视角 · 滚轮调远近</span>
+        </div>
+        <div class="ctrl-item">
+          <span class="ctrl-key">Space / Shift</span>
+          <span class="ctrl-desc">同步跳跃 / 短暂加速冲刺</span>
+        </div>
+        <div class="ctrl-item">
+          <span class="ctrl-key">R / Esc</span>
+          <span class="ctrl-desc">快速重开 / 暂停菜单</span>
+        </div>
+      </div>
+
+      <button id="btn-start" class="btn-primary" type="button">开始配送 🧀</button>
+    </div>
+  </section>
+
+  <!-- 暂停菜单（Esc） -->
+  <section id="screen-pause" class="overlay-screen hidden">
+    <div class="modal-card">
+      <span class="game-badge">游戏暂停</span>
+      <h2 class="modal-title">稍作歇脚</h2>
+      <p class="modal-subtitle">小老鼠稳稳踩在奶酪顶上等你回来，按 Esc 可随时继续。</p>
+      <div class="btn-stack">
+        <button id="btn-resume" class="btn-primary" type="button">继续配送 (Esc)</button>
+        <button id="btn-pause-checkpoint" class="btn-secondary" type="button">回到最近检查点</button>
+        <button id="btn-pause-restart" class="btn-secondary" type="button">重新开始本关 (R)</button>
+        <button id="btn-mute-pause" class="btn-secondary" type="button">静音</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- 失败结算页（从最近检查点重生） -->
+  <section id="screen-fail" class="overlay-screen hidden">
+    <div class="modal-card">
+      <span class="game-badge">快递受阻</span>
+      <h2 id="fail-reason" class="modal-title" style="font-size:24px;">掉下橱柜台面啦！</h2>
+      <p id="fail-checkpoint-note" class="modal-subtitle">复活位置：起点 · 橱柜台面</p>
+      <div class="btn-stack">
+        <button id="btn-fail-checkpoint" class="btn-primary" type="button">从检查点继续 (空格)</button>
+        <button id="btn-fail-restart" class="btn-secondary" type="button">从头再来一次 (R)</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- 通关 1-3 星结算页 -->
+  <section id="screen-victory" class="overlay-screen hidden">
+    <div class="modal-card">
+      <span class="game-badge">配送成功！</span>
+      <div id="victory-stars" class="stars-row" aria-label="星级评价"></div>
+      <h2 id="victory-rank" class="modal-title" style="font-size:26px;">传奇奶酪杂技大师！</h2>
+
+      <div class="stats-grid">
+        <div class="stat-box">
+          <div class="stat-k">通关用时</div>
+          <div id="vic-time" class="stat-v">0.0 秒</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-k">收集面包屑</div>
+          <div id="vic-crumbs" class="stat-v">0 / 24</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-k">奶酪完整度</div>
+          <div id="vic-integrity" class="stat-v">3 / 3</div>
+        </div>
+      </div>
+
+      <ul id="vic-checklist" class="checklist"></ul>
+
+      <button id="btn-victory-retry" class="btn-primary" type="button">再来一次 🧀</button>
+    </div>
+  </section>
+
+  <!-- 本地离线 Three.js 与模块化脚本（零外网依赖，双击 index.html 与本地服务均可直接运行） -->
+  <script src="vendor/three.min.js"></script>
+  <script src="js/levels/level1.js"></script>
+  <script src="js/audio.js"></script>
+  <script src="js/effects.js"></script>
+  <script src="js/scene.js"></script>
+  <script src="js/player.js"></script>
+  <script src="js/obstacles.js"></script>
+  <script src="js/ui.js"></script>
+  <script src="js/main.js"></script>
+</body>
+</html>
