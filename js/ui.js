@@ -49,6 +49,13 @@ window.CheeseCourier.UIManager = class UIManager {
     this.elLbFooterNote = document.getElementById('lb-footer-note');
     this.elVicRankStatus = document.getElementById('vic-rank-status');
 
+    // WebGL 上下文提示与减弱动态偏好
+    this.elWebglNotice = document.getElementById('webgl-notice');
+    this.elWebglNoticeText = document.getElementById('webgl-notice-text');
+    this.btnWebglRetry = document.getElementById('btn-webgl-retry');
+    this.webglNoticeTimer = null;
+    this.reducedMotion = false;
+
     this.modalControls = document.getElementById('modal-controls');
 
     // 实时 3D 皮肤衣橱与新解锁提示
@@ -420,16 +427,27 @@ window.CheeseCourier.UIManager = class UIManager {
     this.elLbList.appendChild(empty);
   }
 
-  renderLeaderboard({ mode, entries, myClientId, error }) {
+  describeLeaderboardFailure({ rejectionKind, httpStatus, error }) {
+    if (rejectionKind === 'validation') return `云端校验未通过${httpStatus ? `（HTTP ${httpStatus}）` : ''}：服务端拒绝了本次请求`;
+    if (rejectionKind === 'auth') return '云端拒绝了本次读取：密钥或权限不足';
+    if (rejectionKind === 'rate_limit') return '请求过于频繁，云端限流，请稍后再试';
+    if (rejectionKind === 'server') return `云端服务暂时故障${httpStatus ? `（HTTP ${httpStatus}）` : ''}`;
+    if (rejectionKind === 'network') return error || '网络请求失败或超时，无法连接云端';
+    return error || '无法连接云端';
+  }
+
+  renderLeaderboard({ mode, entries, myClientId, error, rejectionKind, httpStatus }) {
     this.elLbModeBadge.className = 'lb-mode-badge';
     if (mode === 'online') {
       this.elLbModeBadge.classList.add('online');
       this.elLbModeBadge.textContent = '☁️ 全服实时榜';
       this.elLbFooterNote.textContent = '按 星级 → 用时 → 面包屑 排行 · 全服实时同步，每人保留个人最佳';
     } else if (mode === 'local_fallback') {
-      this.elLbModeBadge.classList.add('local');
-      this.elLbModeBadge.textContent = '⚠ 离线本地榜';
-      this.elLbFooterNote.textContent = `暂无法连接云端（${error || '网络异常'}），当前展示本机记录`;
+      const isNetwork = (rejectionKind || 'network') === 'network';
+      this.elLbModeBadge.classList.add(isNetwork ? 'local' : 'error');
+      this.elLbModeBadge.textContent = isNetwork ? '⚠ 离线本地榜' : '⚠ 云端未通过校验';
+      const reason = this.describeLeaderboardFailure({ rejectionKind, httpStatus, error });
+      this.elLbFooterNote.textContent = `${reason}，当前展示本机记录`;
     } else {
       this.elLbModeBadge.classList.add('local');
       this.elLbModeBadge.textContent = '📱 本地预览榜';
@@ -631,6 +649,40 @@ window.CheeseCourier.UIManager = class UIManager {
 
   setBoostEffect(active) {
     this.elSpeedLines.classList.toggle('active', !!active);
+  }
+
+  setReducedMotion(enabled) {
+    this.reducedMotion = !!enabled;
+    document.body.classList.toggle('reduced-motion', this.reducedMotion);
+  }
+
+  showWebglNotice(state) {
+    if (!this.elWebglNotice) return;
+    const text = this.elWebglNoticeText || this.elWebglNotice;
+    const messages = {
+      lost: '⚠ 显卡渲染上下文丢失，正在自动重连…',
+      restoring: '🔄 正在重建渲染上下文，稍后自动继续…',
+      restored: '✓ 渲染上下文已恢复',
+      failed: '✕ 渲染画面中断，请点「刷新恢复」重新载入'
+    };
+    text.textContent = messages[state] || messages.lost;
+    this.elWebglNotice.className = `webgl-notice ${state}`;
+    clearTimeout(this.webglNoticeTimer);
+    if (state === 'restored') {
+      this.webglNoticeTimer = setTimeout(() => this.hideWebglNotice(), 2200);
+    }
+  }
+
+  hideWebglNotice() {
+    if (!this.elWebglNotice) return;
+    clearTimeout(this.webglNoticeTimer);
+    this.elWebglNotice.className = 'webgl-notice hidden';
+  }
+
+  setWebglRetryHandler(fn) {
+    if (this.btnWebglRetry && typeof fn === 'function') {
+      this.btnWebglRetry.addEventListener('click', fn);
+    }
   }
 
   showToast(key, title, text, duration = 3.8) {

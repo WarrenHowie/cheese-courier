@@ -44,6 +44,11 @@ window.CheeseCourier.GameApp = class GameApp {
     // 移动端触控与自动横屏舞台状态
     this.isTouchMode = this._detectTouchDevice();
     this.isMobilePerf = this.isTouchMode;
+    this.mobilePhoneDprCap = 1.15;
+    this.reducedMotion = this._detectReducedMotion();
+    this.contextLost = false;
+    this.contextWasPlaying = false;
+    this.renderErrorNotified = false;
     this.isRotatedLandscape = false;
     this.stageWidth = Math.max(1, window.innerWidth);
     this.stageHeight = Math.max(1, window.innerHeight);
@@ -155,6 +160,27 @@ window.CheeseCourier.GameApp = class GameApp {
     );
   }
 
+  _detectReducedMotion() {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const forced = params.get('motion');
+      if (forced === 'reduce') return true;
+      if (forced === 'full') return false;
+    } catch (_) {
+      // ignore URLSearchParams errors
+    }
+    return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  }
+
+  /**
+   * 触控设备目标 DPR：大屏平板（短边 >= 720px）放宽到 1.5；手机端继续保持 1.15 稳 60fps
+   */
+  _computeTargetPixelRatio() {
+    const shortSide = Math.min(this.stageWidth, this.stageHeight);
+    const cap = this.isMobilePerf ? (shortSide >= 720 ? 1.5 : this.mobilePhoneDprCap) : 1.5;
+    return Math.min(window.devicePixelRatio || 1, cap);
+  }
+
   _enableTouchMode() {
     if (this.isTouchMode) return;
     this.isTouchMode = true;
@@ -257,8 +283,7 @@ window.CheeseCourier.GameApp = class GameApp {
     const baseFov = this._getBaseFov();
     this.camera.fov = (this.player && this.player.isBoosting) ? baseFov + 7 : baseFov;
     this.camera.updateProjectionMatrix();
-    const maxDpr = this.isMobilePerf ? 1.15 : 1.5;
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxDpr));
+    this.renderer.setPixelRatio(this._computeTargetPixelRatio());
     this.renderer.setSize(stageW, stageH);
   }
 
@@ -268,9 +293,8 @@ window.CheeseCourier.GameApp = class GameApp {
       antialias: !this.isMobilePerf,
       powerPreference: 'high-performance'
     });
-    // 移动端限制 DPR 上限 1.15 并关闭高耗 MSAA，换取稳 60fps；桌面端保持高画质
-    const maxDpr = this.isMobilePerf ? 1.15 : 1.5;
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxDpr));
+    // 手机端限制 DPR 上限 1.15 并关闭 MSAA 稳 60fps；平板短边 >= 720px 与桌面端支持 1.5
+    this.renderer.setPixelRatio(this._computeTargetPixelRatio());
     this.renderer.setSize(this.stageWidth, this.stageHeight);
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = this.isMobilePerf ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
@@ -292,6 +316,68 @@ window.CheeseCourier.GameApp = class GameApp {
     if (window.visualViewport) {
       window.visualViewport.addEventListener('resize', onResize);
     }
+
+    this._bindWebglContextHandlers();
+  }
+
+  _syncBgmForCurrentState() {
+    if (this.state === 'playing') this.audio.setBgmMode('playing');
+    else if (this.state === 'start') this.audio.setBgmMode('title');
+    else if (this.state === 'paused') this.audio.setBgmMode('paused');
+    else this.audio.setBgmMode('silent');
+  }
+
+  /**
+   * WebGL 上下文丢失 / 自动恢复兜底（避免手机切后台内存回收导致永久白屏）
+   */
+  _bindWebglContextHandlers() {
+    const canvas = this.canvas;
+    if (!canvas || !canvas.addEventListener) return;
+
+    canvas.addEventListener('webglcontextlost', (e) => {
+      if (e && typeof e.preventDefault === 'function') e.preventDefault();
+      canvas.classList.add('webgl-lost');
+      if (this.contextLost) return;
+      this.contextLost = true;
+      this.audio.setBgmMode('paused');
+      if (this.state === 'playing') {
+        this.contextWasPlaying = true;
+        this.togglePause();
+      }
+      if (this.ui) this.ui.showWebglNotice('lost');
+    }, false);
+
+    canvas.addEventListener('webglcontextrestored', () => {
+      canvas.classList.remove('webgl-lost');
+      this.contextLost = false;
+      this.renderErrorNotified = false;
+      if (this.ui) this.ui.showWebglNotice('restored');
+      if (this.contextWasPlaying && this.state === 'paused') {
+        this.contextWasPlaying = false;
+        this.togglePause();
+      }
+      this._syncBgmForCurrentState();
+      this._resizeViewport();
+    }, false);
+
+    canvas.addEventListener('webglcontextcreationerror', () => {
+      this.contextLost = true;
+      if (this.ui) this.ui.showWebglNotice('failed');
+    }, false);
+  }
+
+  _retryWebglContext() {
+    const gl = (() => {
+      try { return this.renderer && this.renderer.getContext(); } catch (_) { return null; }
+    })();
+    if (gl && gl.isContextLost && !gl.isContextLost()) {
+      this.contextLost = false;
+      this.renderErrorNotified = false;
+      this.canvas.classList.remove('webgl-lost');
+      if (this.ui) this.ui.hideWebglNotice();
+      return;
+    }
+    window.location.reload();
   }
 
   _initWorld() {
@@ -343,6 +429,8 @@ window.CheeseCourier.GameApp = class GameApp {
       onPreviewCamera: (cmd) => this.handlePreviewCamera(cmd)
     });
     this.ui.syncMute(this.audio.muted);
+    this.ui.setReducedMotion(this.reducedMotion);
+    this.ui.setWebglRetryHandler(() => this._retryWebglContext());
     this.ui.syncBgm(this.audio.bgmEnabled);
     this.ui.syncSkinsBadge(this.skins.hasUnseen());
     this.ui.syncPlayerProfile(
@@ -367,7 +455,9 @@ window.CheeseCourier.GameApp = class GameApp {
       mode: res.mode,
       entries: res.entries,
       myClientId: this.leaderboard.clientId,
-      error: res.error
+      error: res.error,
+      rejectionKind: res.rejectionKind || this.leaderboard.lastRejectionKind,
+      httpStatus: res.httpStatus || this.leaderboard.lastHttpStatus
     });
   }
 
@@ -1229,7 +1319,9 @@ window.CheeseCourier.GameApp = class GameApp {
     this.ui.setBoostEffect(false);
     this.audio.setBgmMode('silent');
     this.audio.playVictory();
-    this.effects.spawnVictoryConfetti(this.level.goal.x, this.level.goal.y + 0.9, this.level.goal.z + 0.8);
+    if (!this.reducedMotion) {
+      this.effects.spawnVictoryConfetti(this.level.goal.x, this.level.goal.y + 0.9, this.level.goal.z + 0.8);
+    }
     this.ui.showToast('victory_toast', '🎉 送达老鼠洞！', '奶酪成功入库，正在统计星级评价…', 1.8);
   }
 
@@ -1444,7 +1536,7 @@ window.CheeseCourier.GameApp = class GameApp {
       this.camera.updateProjectionMatrix();
     }
 
-    const shake = this.effects.getShakeOffset();
+    const shake = this.reducedMotion ? { x: 0, y: 0 } : this.effects.getShakeOffset();
     this.camera.position.set(this.camPos.x + shake.x, this.camPos.y + shake.y, this.camPos.z);
     this.camera.lookAt(this.camLook);
   }
@@ -1603,7 +1695,32 @@ window.CheeseCourier.GameApp = class GameApp {
     }
 
     this._updateCamera(dt);
-    this.renderer.render(this.scene, this.camera);
+    if (!this.contextLost) {
+      try {
+        this.renderer.render(this.scene, this.camera);
+        if (this.renderErrorNotified) {
+          this.renderErrorNotified = false;
+          this.ui.hideWebglNotice();
+        }
+      } catch (err) {
+        const gl = (() => {
+          try { return this.renderer.getContext(); } catch (_) { return null; }
+        })();
+        const reallyLost = !!(gl && gl.isContextLost && gl.isContextLost());
+        if (reallyLost) {
+          this.canvas.classList.add('webgl-lost');
+          this.contextLost = true;
+        }
+        if (!this.renderErrorNotified) {
+          this.renderErrorNotified = true;
+          if (this.state === 'playing') {
+            this.contextWasPlaying = true;
+            this.togglePause();
+          }
+          this.ui.showWebglNotice(reallyLost ? 'failed' : 'restoring');
+        }
+      }
+    }
   }
 
   async _submitVictoryScore({ stars, elapsed, crumbs, integrity, totalHits }) {
@@ -1630,7 +1747,23 @@ window.CheeseCourier.GameApp = class GameApp {
         res.isNewBest ? `🏆 刷新个人最佳并已上全服榜${rankPart}！` : `☁️ 成绩已同步${rankPart}`
       );
     } else if (res.mode === 'local_fallback') {
-      this.ui.setVictoryRankStatus('📱 云端暂不可达，已为你保存在本机纪录');
+      const kind = res.rejectionKind || 'network';
+      const detail = res.error || this.leaderboard.lastOnlineError || '云端未通过校验';
+      if (kind === 'network') {
+        this.ui.setVictoryRankStatus(
+          this.leaderboard.isOffline()
+            ? '📱 设备当前离线，成绩已保存在本机纪录'
+            : '📡 云端暂时连不上，成绩已保存在本机纪录'
+        );
+      } else if (kind === 'validation') {
+        this.ui.setVictoryRankStatus(`🚫 ${detail}，未计入全服榜`);
+      } else if (kind === 'auth') {
+        this.ui.setVictoryRankStatus(`🔑 ${detail}，成绩已保存在本机纪录`);
+      } else if (kind === 'rate_limit') {
+        this.ui.setVictoryRankStatus('⏳ 提交过于频繁，请稍后再试（成绩已存本机）');
+      } else {
+        this.ui.setVictoryRankStatus(`⚠️ ${detail}，成绩已保存在本机纪录`);
+      }
     } else {
       this.ui.setVictoryRankStatus(
         res.isNewBest ? '🎉 刷新本机最佳纪录！（接入 Supabase 后开启全服同步）' : '✓ 已记录本机成绩'

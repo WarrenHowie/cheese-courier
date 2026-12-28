@@ -91,6 +91,80 @@ body.force-landscape #game-stage {
   100% { transform: scale(1); }
 }
 
+.lb-mode-badge.error {
+  color: #ffb4a2;
+  background: rgba(255, 99, 71, 0.18);
+  border-color: rgba(255, 140, 120, 0.38);
+}
+
+/* WebGL 上下文丢失 / 恢复提示条（位于 #game-stage 内部，自动跟随旋转与安全区，无高耗 blur） */
+.webgl-notice {
+  position: absolute;
+  top: calc(var(--safe-top) + 12px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: min(92%, 520px);
+  padding: 8px 14px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 700;
+  color: #fff2d4;
+  background: rgba(28, 18, 10, 0.92);
+  border: 1px solid rgba(255, 196, 110, 0.5);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.45);
+  pointer-events: auto;
+}
+
+.webgl-retry-btn {
+  flex: 0 0 auto;
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 214, 125, 0.5);
+  background: rgba(255, 196, 110, 0.18);
+  color: #ffe6b8;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.webgl-retry-btn:hover {
+  background: rgba(255, 196, 110, 0.3);
+}
+
+/* 上下文丢失期间压暗画布避免残影闪烁 */
+#game-canvas.webgl-lost {
+  opacity: 0.15;
+}
+
+/* 减弱动态效果：同时支持系统 prefers-reduced-motion 与 ?motion=reduce（挂在 body.reduced-motion 上） */
+body.reduced-motion #speed-lines,
+body.reduced-motion #speed-lines.active,
+body.reduced-motion .btn-dock-play,
+body.reduced-motion .dock-new-dot,
+body.reduced-motion .hud-val.warn-time,
+body.reduced-motion .star-item.lit {
+  animation: none !important;
+  transition: none !important;
+}
+
+body.reduced-motion #toast-banner,
+body.reduced-motion .overlay-screen {
+  transition: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #speed-lines,
+  #speed-lines.active {
+    animation: none;
+    transition: none;
+  }
+}
+
 /* 左上角 HUD 面板 */
 #hud {
   position: absolute;

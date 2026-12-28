@@ -344,6 +344,12 @@
       </div>
     </div>
   </section>
+
+  <!-- WebGL 上下文丢失 / 恢复提示条（位于横屏舞台内部，自动跟随 90° 旋转与安全区） -->
+  <div id="webgl-notice" class="webgl-notice hidden" role="status" aria-live="polite">
+    <span id="webgl-notice-text">⚠ 显卡渲染上下文丢失，正在自动重连…</span>
+    <button id="btn-webgl-retry" class="webgl-retry-btn" type="button">刷新恢复</button>
+  </div>
   </div>
 
   <!-- 本地离线 Three.js 与模块化脚本（零外网依赖，双击 index.html 与本地服务均可直接运行） -->

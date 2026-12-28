@@ -15,6 +15,24 @@ window.CheeseCourier.SUPABASE_CONFIG = {
   rpcSubmit: 'submit_score'
 };
 
+/**
+ * 服务端 CHECK 约束镜像（权威定义见仓库根目录 supabase_setup.sql）。
+ * 超出范围的异常成绩直接按校验未通过拦截，绝不伪造夹紧值上报云端！
+ */
+window.CheeseCourier.SCORE_BOUNDS = {
+  elapsedMsMin: 12000,
+  elapsedMsMax: 120000,
+  crumbsMin: 0,
+  crumbsMax: 24,
+  integrityMin: 0,
+  integrityMax: 3,
+  hitsMin: 0,
+  hitsMax: 99,
+  starsMin: 1,
+  starsMax: 3,
+  nameMax: 12
+};
+
 window.CheeseCourier.LeaderboardService = class LeaderboardService {
   constructor() {
     this.storageKeys = {
@@ -27,11 +45,81 @@ window.CheeseCourier.LeaderboardService = class LeaderboardService {
     this.clientId = this._loadOrCreateClientId();
     this.playerName = this._loadOrCreatePlayerName();
     this.lastOnlineError = '';
+    // 'validation' | 'network' | 'server' | 'auth' | 'rate_limit' | ''
+    this.lastRejectionKind = '';
+    this.lastHttpStatus = 0;
   }
 
   isOnlineEnabled() {
     const cfg = window.CheeseCourier.SUPABASE_CONFIG;
     return !!(cfg && cfg.url && cfg.anonKey);
+  }
+
+  isOffline() {
+    return typeof navigator !== 'undefined' && navigator.onLine === false;
+  }
+
+  /**
+   * 严格按服务端边界校验成绩：异常用时/非法数值绝不自动夹紧伪造，直接拦截为 validation 错误
+   */
+  _validateServerBounds(record) {
+    const b = window.CheeseCourier.SCORE_BOUNDS;
+    const issues = [];
+    if (!Number.isFinite(record.elapsed_ms) || record.elapsed_ms < b.elapsedMsMin || record.elapsed_ms > b.elapsedMsMax) {
+      const sec = (Number(record.elapsed_ms || 0) / 1000).toFixed(1);
+      issues.push(`用时 ${sec}s 超出允许范围（${b.elapsedMsMin / 1000}~${b.elapsedMsMax / 1000}s）`);
+    }
+    if (!Number.isFinite(record.stars) || record.stars < b.starsMin || record.stars > b.starsMax) {
+      issues.push('星级超出范围');
+    }
+    if (!Number.isFinite(record.crumbs) || record.crumbs < b.crumbsMin || record.crumbs > b.crumbsMax) {
+      issues.push('面包屑数量超出范围');
+    }
+    if (!Number.isFinite(record.effective_integrity) || record.effective_integrity < b.integrityMin || record.effective_integrity > b.integrityMax) {
+      issues.push('奶酪完整度超出范围');
+    }
+    if (!Number.isFinite(record.total_hits) || record.total_hits < b.hitsMin || record.total_hits > b.hitsMax) {
+      issues.push('失误次数超出范围');
+    }
+    return { valid: issues.length === 0, issues };
+  }
+
+  _describeHttpStatus(status) {
+    if (status === 400 || status === 422) return `云端校验未通过（HTTP ${status}）`;
+    if (status === 401 || status === 403) return `云端拒绝了本次请求（HTTP ${status}：密钥或权限不足）`;
+    if (status === 404) return `云端接口不存在（HTTP 404）`;
+    if (status === 429) return `提交过于频繁，云端限流（HTTP 429）`;
+    if (status >= 500) return `云端服务暂时故障（HTTP ${status}）`;
+    return `云端返回异常状态（HTTP ${status}）`;
+  }
+
+  _rejectionKindFromStatus(status) {
+    if (status === 400 || status === 422) return 'validation';
+    if (status === 401 || status === 403) return 'auth';
+    if (status === 429) return 'rate_limit';
+    return 'server';
+  }
+
+  async _readErrorBody(res) {
+    try {
+      const text = await res.text();
+      if (!text) return '';
+      try {
+        const parsed = JSON.parse(text);
+        return String(parsed.message || parsed.error || parsed.details || parsed.hint || '').slice(0, 160);
+      } catch (_) {
+        return text.slice(0, 160);
+      }
+    } catch (_) {
+      return '';
+    }
+  }
+
+  _markFailure({ kind, status = 0, message }) {
+    this.lastRejectionKind = kind;
+    this.lastHttpStatus = status;
+    this.lastOnlineError = message;
+    return { kind, status, message };
   }
 
   _loadOrCreateClientId() {
@@ -65,10 +153,11 @@ window.CheeseCourier.LeaderboardService = class LeaderboardService {
   }
 
   sanitizeName(raw) {
+    const maxLen = window.CheeseCourier.SCORE_BOUNDS.nameMax;
     const cleaned = String(raw || '')
       .replace(/[\r\n\t<>]/g, '')
       .trim()
-      .slice(0, 12);
+      .slice(0, maxLen);
     return cleaned || '神秘快递鼠';
   }
 
@@ -227,9 +316,15 @@ window.CheeseCourier.LeaderboardService = class LeaderboardService {
         }
       });
       if (!res.ok) {
-        throw new Error(`HTTP ${res.status}`);
+        const body = await this._readErrorBody(res);
+        const err = new Error(this._describeHttpStatus(res.status));
+        err.httpStatus = res.status;
+        err.bodyMessage = body;
+        throw err;
       }
       const data = await res.json();
+      this.lastRejectionKind = '';
+      this.lastHttpStatus = 0;
       this.lastOnlineError = '';
       return {
         mode: 'online',
@@ -237,34 +332,56 @@ window.CheeseCourier.LeaderboardService = class LeaderboardService {
         error: ''
       };
     } catch (err) {
-      this.lastOnlineError = err && err.message ? err.message : '网络异常';
+      const status = typeof err.httpStatus === 'number' ? err.httpStatus : 0;
+      const kind = status ? this._rejectionKindFromStatus(status) : 'network';
+      const message = status
+        ? this._describeHttpStatus(status)
+        : (this.isOffline() ? '设备当前离线，无法连接云端' : '网络请求失败或超时，无法连接云端');
+      this._markFailure({ kind, status, message });
       const localList = this._sortScores(
         this._loadLocalScores().filter((r) => r.level_id === levelId)
       ).slice(0, limit);
       return {
         mode: 'local_fallback',
         entries: localList,
-        error: this.lastOnlineError
+        error: this.lastOnlineError,
+        rejectionKind: kind,
+        httpStatus: status
       };
     }
   }
 
   /**
-   * 提交通关成绩（本地立即保存 PB，在线模式调用 Supabase RPC 校验并更新个人最佳）
+   * 提交通关成绩（先按服务端边界校验，绝不夹紧伪造异常成绩；合法成绩本地立即存 PB 并同步云端）
    */
   async submitScore({ levelId = 'level1', stars, elapsed, crumbs, integrity, totalHits, isTouch }) {
     const record = {
       level_id: levelId,
       client_id: this.clientId,
-      player_name: this.playerName,
-      stars: Math.max(1, Math.min(3, Math.round(stars))),
-      elapsed_ms: Math.max(1000, Math.round(elapsed * 1000)),
-      crumbs: Math.max(0, Math.round(crumbs)),
-      effective_integrity: Math.max(0, Math.round(integrity)),
-      total_hits: Math.max(0, Math.round(totalHits)),
+      player_name: this.sanitizeName(this.playerName),
+      stars: Math.round(Number(stars) || 0),
+      elapsed_ms: Math.round((Number(elapsed) || 0) * 1000),
+      crumbs: Math.round(Number(crumbs) || 0),
+      effective_integrity: Math.round(Number(integrity) || 0),
+      total_hits: Math.round(Number(totalHits) || 0),
       device_type: isTouch ? 'mobile' : 'desktop',
       updated_at: new Date().toISOString()
     };
+
+    const check = this._validateServerBounds(record);
+    if (!check.valid) {
+      const msg = `成绩未通过校验（${check.issues.join('；')}）`;
+      this._markFailure({ kind: 'validation', status: 0, message: msg });
+      return {
+        mode: 'local_fallback',
+        synced: false,
+        isNewBest: false,
+        rejectionKind: 'validation',
+        httpStatus: 0,
+        error: msg,
+        record
+      };
+    }
 
     const localRes = this._upsertLocalScore(record);
 
@@ -303,10 +420,16 @@ window.CheeseCourier.LeaderboardService = class LeaderboardService {
         })
       });
       if (!res.ok) {
-        throw new Error(`HTTP ${res.status}`);
+        const body = await this._readErrorBody(res);
+        const err = new Error(this._describeHttpStatus(res.status));
+        err.httpStatus = res.status;
+        err.bodyMessage = body;
+        throw err;
       }
       const payload = await res.json();
       const row = Array.isArray(payload) ? payload[0] : payload;
+      this.lastRejectionKind = '';
+      this.lastHttpStatus = 0;
       this.lastOnlineError = '';
       return {
         mode: 'online',
@@ -316,12 +439,20 @@ window.CheeseCourier.LeaderboardService = class LeaderboardService {
         record
       };
     } catch (err) {
-      this.lastOnlineError = err && err.message ? err.message : '网络异常';
+      const status = typeof err.httpStatus === 'number' ? err.httpStatus : 0;
+      const kind = status ? this._rejectionKindFromStatus(status) : 'network';
+      const message = status
+        ? this._describeHttpStatus(status)
+        : (this.isOffline() ? '设备当前离线，无法连接云端' : '网络请求失败或超时，无法连接云端');
+      this._markFailure({ kind, status, message });
       return {
         mode: 'local_fallback',
         synced: false,
         isNewBest: localRes.isNewBest,
         error: this.lastOnlineError,
+        rejectionKind: kind,
+        httpStatus: status,
+        serverMessage: err.bodyMessage || '',
         record
       };
     }
