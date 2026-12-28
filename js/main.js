@@ -43,6 +43,7 @@ window.CheeseCourier.GameApp = class GameApp {
 
     // 移动端触控与自动横屏舞台状态
     this.isTouchMode = this._detectTouchDevice();
+    this.isMobilePerf = this.isTouchMode;
     this.isRotatedLandscape = false;
     this.stageWidth = Math.max(1, window.innerWidth);
     this.stageHeight = Math.max(1, window.innerHeight);
@@ -64,6 +65,11 @@ window.CheeseCourier.GameApp = class GameApp {
 
     this.camPos = new THREE.Vector3();
     this.camLook = new THREE.Vector3();
+    this._camOrigin = new THREE.Vector3();
+    this._camIdeal = new THREE.Vector3();
+    this._camLookTarget = new THREE.Vector3();
+    this._camDir = new THREE.Vector3();
+    this._camSafeOut = new THREE.Vector3();
     this.raycaster = new THREE.Raycaster();
     this.victoryTimer = 0;
 
@@ -227,21 +233,23 @@ window.CheeseCourier.GameApp = class GameApp {
     const baseFov = this._getBaseFov();
     this.camera.fov = (this.player && this.player.isBoosting) ? baseFov + 7 : baseFov;
     this.camera.updateProjectionMatrix();
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+    const maxDpr = this.isMobilePerf ? 1.15 : 1.5;
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxDpr));
     this.renderer.setSize(stageW, stageH);
   }
 
   _initRenderer() {
     this.renderer = new THREE.WebGLRenderer({
       canvas: this.canvas,
-      antialias: true,
+      antialias: !this.isMobilePerf,
       powerPreference: 'high-performance'
     });
-    // 兼顾高分屏清晰度与移动端/笔记本稳定 60fps
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+    // 移动端限制 DPR 上限 1.15 并关闭高耗 MSAA，换取稳 60fps；桌面端保持高画质
+    const maxDpr = this.isMobilePerf ? 1.15 : 1.5;
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxDpr));
     this.renderer.setSize(this.stageWidth, this.stageHeight);
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = this.isMobilePerf ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.15;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -263,12 +271,13 @@ window.CheeseCourier.GameApp = class GameApp {
   }
 
   _initWorld() {
+    const perfOpts = { mobile: this.isMobilePerf };
     this.audio = new window.CheeseCourier.AudioEngine();
-    this.kitchen = new window.CheeseCourier.KitchenScene(this.scene, this.level);
-    this.effects = new window.CheeseCourier.EffectsManager(this.scene);
+    this.kitchen = new window.CheeseCourier.KitchenScene(this.scene, this.level, perfOpts);
+    this.effects = new window.CheeseCourier.EffectsManager(this.scene, perfOpts);
     this.effects.initGoalStars(this.level.goal);
     this.player = new window.CheeseCourier.Player(this.scene, this.level);
-    this.obstacles = new window.CheeseCourier.ObstacleManager(this.scene, this.level);
+    this.obstacles = new window.CheeseCourier.ObstacleManager(this.scene, this.level, perfOpts);
   }
 
   _initUI() {
@@ -835,7 +844,7 @@ window.CheeseCourier.GameApp = class GameApp {
    * 使用 THREE.Raycaster 检测玩家到理想相机间的墙体/橱柜/砧板/桌面/冰箱遮挡，自动前推相机不穿模
    */
   _computeSafeCameraPosition(origin, idealPos, dt = 0.016, snap = false) {
-    const dir = new THREE.Vector3().subVectors(idealPos, origin);
+    const dir = this._camDir.subVectors(idealPos, origin);
     const idealLen = dir.length();
     if (idealLen < 0.01) return idealPos;
     dir.divideScalar(idealLen);
@@ -860,7 +869,7 @@ window.CheeseCourier.GameApp = class GameApp {
     }
     const safeDist = Math.min(targetDist, this.effectiveDist);
 
-    const out = origin.clone().addScaledVector(dir, safeDist);
+    const out = this._camSafeOut.copy(origin).addScaledVector(dir, safeDist);
 
     // 额外保证低仰俯视角下相机绝不钻进房间外墙或当前脚下地板/台面内部
     const r = this.level.room;
@@ -877,9 +886,9 @@ window.CheeseCourier.GameApp = class GameApp {
 
   _snapCameraToPlayer() {
     const p = this.player.pos;
-    const origin = new THREE.Vector3(p.x, p.y + 0.48, p.z);
+    const origin = this._camOrigin.set(p.x, p.y + 0.48, p.z);
     const cosP = Math.cos(this.camPitch);
-    const ideal = new THREE.Vector3(
+    const ideal = this._camIdeal.set(
       origin.x + Math.sin(this.camYaw) * cosP * this.camDist,
       origin.y + Math.sin(this.camPitch) * this.camDist + 0.18,
       origin.z + Math.cos(this.camYaw) * cosP * this.camDist
@@ -948,12 +957,12 @@ window.CheeseCourier.GameApp = class GameApp {
       this.autoFollowIdle = 0;
     }
 
-    // 3. 贴近小鼠低机位 + 射线防穿墙与防遮挡
+    // 3. 贴近小鼠低机位 + 射线防穿墙与防遮挡（复用预分配临时向量消除每帧 GC）
     const p = this.player.pos;
-    const origin = new THREE.Vector3(p.x, p.y + 0.48, p.z);
+    const origin = this._camOrigin.set(p.x, p.y + 0.48, p.z);
     const dynamicDist = this.camDist + (this.player.isBoosting ? 0.55 : 0);
     const cosP = Math.cos(this.camPitch);
-    const idealPos = new THREE.Vector3(
+    const idealPos = this._camIdeal.set(
       origin.x + Math.sin(this.camYaw) * cosP * dynamicDist,
       origin.y + Math.sin(this.camPitch) * dynamicDist + 0.16,
       origin.z + Math.cos(this.camYaw) * cosP * dynamicDist
@@ -963,7 +972,7 @@ window.CheeseCourier.GameApp = class GameApp {
     this.camPos.lerp(safePos, Math.min(1, dt * 14));
 
     // 注视点略高于小鼠头顶并偏向前方，自然微仰视巨人厨房中的高大厨具！
-    const lookTarget = new THREE.Vector3(
+    const lookTarget = this._camLookTarget.set(
       p.x - Math.sin(this.camYaw) * 1.15,
       p.y + 0.56 - Math.sin(this.camPitch) * 0.28,
       p.z - Math.cos(this.camYaw) * 1.15
@@ -1026,7 +1035,7 @@ window.CheeseCourier.GameApp = class GameApp {
 
     if (this.state !== 'paused') {
       this.worldTime += dt;
-      this.kitchen.update(dt, this.worldTime);
+      this.kitchen.update(dt, this.worldTime, this.player.pos);
       this.effects.update(dt, this.worldTime);
       this.ui.updateToast(dt);
     }

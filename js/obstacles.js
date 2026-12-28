@@ -9,9 +9,10 @@ window.CheeseCourier = window.CheeseCourier || {};
  * - 所有障碍（含灶台铜锅、水槽水龙头）均具备实体硬碰撞位置推开（Push-out），即使在 1.25s 无敌期内也绝不允许穿进物体内部！
  */
 window.CheeseCourier.ObstacleManager = class ObstacleManager {
-  constructor(scene, levelData) {
+  constructor(scene, levelData, options = {}) {
     this.scene = scene;
     this.level = levelData;
+    this.mobile = !!options.mobile;
     this.obstacles = [];
     this.breadcrumbs = [];
     this.checkpoints = [];
@@ -20,6 +21,47 @@ window.CheeseCourier.ObstacleManager = class ObstacleManager {
     this._buildObstacles();
     this._buildBreadcrumbs();
     this._buildCheckpoints();
+    if (this.mobile) {
+      this._optimizeForMobile();
+    }
+  }
+
+  _optimizeForMobile() {
+    const converted = new Map();
+    const toLambert = (mat) => {
+      if (!mat || !mat.isMeshStandardMaterial || mat.metalness >= 0.5) return mat;
+      if (converted.has(mat)) return converted.get(mat);
+      const lambert = new THREE.MeshLambertMaterial({
+        color: mat.color.clone(),
+        map: mat.map || null,
+        emissive: mat.emissive ? mat.emissive.clone() : new THREE.Color(0x000000),
+        emissiveIntensity: mat.emissiveIntensity,
+        transparent: mat.transparent,
+        opacity: mat.opacity,
+        side: mat.side,
+        depthWrite: mat.depthWrite
+      });
+      converted.set(mat, lambert);
+      mat.dispose();
+      return lambert;
+    };
+
+    const convertTree = (root, disableShadow = false) => {
+      if (!root) return;
+      root.traverse((obj) => {
+        if (!obj.isMesh) return;
+        if (disableShadow) obj.castShadow = false;
+        if (Array.isArray(obj.material)) {
+          obj.material = obj.material.map(toLambert);
+        } else {
+          obj.material = toLambert(obj.material);
+        }
+      });
+    };
+
+    this.obstacles.forEach((o) => convertTree(o.group || o.pivot, false));
+    this.breadcrumbs.forEach((b) => convertTree(b.group, true));
+    this.checkpoints.forEach((cp) => convertTree(cp.group, true));
   }
 
   _buildObstacles() {

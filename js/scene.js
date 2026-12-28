@@ -12,13 +12,17 @@ window.CheeseCourier = window.CheeseCourier || {};
  * - 维护 cameraColliders 供 THREE.Raycaster 实时防穿墙防遮挡
  */
 window.CheeseCourier.KitchenScene = class KitchenScene {
-  constructor(scene, levelData) {
+  constructor(scene, levelData, options = {}) {
     this.scene = scene;
     this.level = levelData;
+    this.mobile = !!options.mobile;
     this.clockHands = null;
     this.hangingUtensils = [];
     this.windowStars = [];
     this.goalLight = null;
+    this.mobileWarmLight = null;
+    this.mobileWarmAnchors = null;
+    this.moonLight = null;
     this.sinkDrop = null;
     this.cameraColliders = [];
 
@@ -28,6 +32,9 @@ window.CheeseCourier.KitchenScene = class KitchenScene {
     this._buildPlayableSurfaces();
     this._buildKitchenProps();
     this._buildMouseHole();
+    if (this.mobile) {
+      this._optimizeForMobile();
+    }
   }
 
   _addCameraCollider(mesh) {
@@ -46,7 +53,7 @@ window.CheeseCourier.KitchenScene = class KitchenScene {
     tex.wrapS = THREE.RepeatWrapping;
     tex.wrapT = THREE.RepeatWrapping;
     tex.repeat.set(repeatX, repeatY);
-    tex.anisotropy = 4;
+    tex.anisotropy = this.mobile ? 1 : 4;
     return tex;
   }
 
@@ -133,6 +140,48 @@ window.CheeseCourier.KitchenScene = class KitchenScene {
     this.scene.background = new THREE.Color(0x161d2e);
     this.scene.fog = new THREE.FogExp2(0x171f31, 0.0085);
 
+    if (this.mobile) {
+      // 移动端 60fps 精简光照：1 半球光 + 1 盏随玩家区段平滑跟随的暖黄吊灯点光 + 1 盏紧跟玩家的 512 月光阴影
+      const hemi = new THREE.HemisphereLight(0xaac3e8, 0x8f6946, 1.08);
+      this.scene.add(hemi);
+
+      // 保留全部 3 盏复古吊灯造型（视觉完整）
+      this._createPendantFixture(-2.5, 8.2, 3.8);
+      this._createPendantFixture(-2.6, 8.2, -10.8);
+      this._createPendantFixture(-1.6, 8.0, -33.5);
+
+      const g = this.level.goal;
+      this.mobileWarmAnchors = [
+        { z: 3.8, x: -2.5, y: 7.4, intensity: 46, distance: 32 },
+        { z: -10.8, x: -2.6, y: 7.5, intensity: 58, distance: 34 },
+        { z: -33.5, x: -1.6, y: 7.4, intensity: 56, distance: 36 },
+        { z: -53.5, x: -1.6, y: 5.6, intensity: 44, distance: 32 },
+        { z: g.z, x: g.x, y: 2.2, intensity: 38, distance: 26 }
+      ];
+      const warm = new THREE.PointLight(0xffc36e, 48, 34, 1.25);
+      warm.position.set(-2.5, 7.4, 3.8);
+      this.scene.add(warm);
+      this.mobileWarmLight = warm;
+
+      const moonLight = new THREE.DirectionalLight(0x8ec0ff, 1.28);
+      moonLight.position.set(13, 14, 7);
+      moonLight.target.position.set(-3.2, 3.6, 4.8);
+      moonLight.castShadow = true;
+      moonLight.shadow.mapSize.set(512, 512);
+      moonLight.shadow.camera.left = -11;
+      moonLight.shadow.camera.right = 11;
+      moonLight.shadow.camera.top = 11;
+      moonLight.shadow.camera.bottom = -11;
+      moonLight.shadow.camera.near = 2;
+      moonLight.shadow.camera.far = 42;
+      moonLight.shadow.bias = -0.0012;
+      this.scene.add(moonLight);
+      this.scene.add(moonLight.target);
+      this.moonLight = moonLight;
+      return;
+    }
+
+    // 桌面端高画质：完整多点暖黄吊灯 + 双 1024 柔影
     // 1. 弱环境光：暖木底部反光 + 冷夜空顶部柔光
     const hemi = new THREE.HemisphereLight(0x9cb8e4, 0x735237, 0.84);
     this.scene.add(hemi);
@@ -187,6 +236,7 @@ window.CheeseCourier.KitchenScene = class KitchenScene {
     moonLight.shadow.bias = -0.0008;
     this.scene.add(moonLight);
     this.scene.add(moonLight.target);
+    this.moonLight = moonLight;
   }
 
   _createPendantFixture(x, y, z) {
@@ -1031,16 +1081,54 @@ window.CheeseCourier.KitchenScene = class KitchenScene {
     matBorder.position.set(0, 0.024, 0.95);
     g.add(matBorder);
 
-    // 老鼠洞口专属温暖灯光
-    const light = new THREE.PointLight(0xffb94a, 28, 15, 1.5);
-    light.position.set(0, 1.25, 1.3);
-    g.add(light);
-    this.goalLight = light;
+    // 老鼠洞口专属温暖灯光（移动端由动态暖灯无缝接管，不再增加额外动态光源开销）
+    if (!this.mobile) {
+      const light = new THREE.PointLight(0xffb94a, 28, 15, 1.5);
+      light.position.set(0, 1.25, 1.3);
+      g.add(light);
+      this.goalLight = light;
+    }
 
     this.scene.add(g);
   }
 
-  update(dt, time) {
+  /**
+   * 移动端静态场景轻量化：
+   * - 将大面积非金属背景 MeshStandardMaterial 转为超轻 MeshLambertMaterial（片元开销降 3~4 倍）
+   * - 关闭静态背景大物件的 castShadow（保留 receiveShadow 正常承接主角与障碍物的阴影）
+   */
+  _optimizeForMobile() {
+    const converted = new Map();
+    const toLambert = (mat) => {
+      if (!mat || !mat.isMeshStandardMaterial || mat.metalness >= 0.55) return mat;
+      if (converted.has(mat)) return converted.get(mat);
+      const lambert = new THREE.MeshLambertMaterial({
+        color: mat.color.clone(),
+        map: mat.map || null,
+        emissive: mat.emissive ? mat.emissive.clone() : new THREE.Color(0x000000),
+        emissiveIntensity: mat.emissiveIntensity,
+        transparent: mat.transparent,
+        opacity: mat.opacity,
+        side: mat.side,
+        depthWrite: mat.depthWrite
+      });
+      converted.set(mat, lambert);
+      mat.dispose();
+      return lambert;
+    };
+
+    this.scene.traverse((obj) => {
+      if (!obj.isMesh) return;
+      obj.castShadow = false;
+      if (Array.isArray(obj.material)) {
+        obj.material = obj.material.map(toLambert);
+      } else {
+        obj.material = toLambert(obj.material);
+      }
+    });
+  }
+
+  update(dt, time, playerPos = null) {
     if (this.clockHands) {
       const now = new Date();
       const sec = now.getSeconds() + now.getMilliseconds() / 1000;
@@ -1070,6 +1158,50 @@ window.CheeseCourier.KitchenScene = class KitchenScene {
 
     if (this.goalLight) {
       this.goalLight.intensity = 26 + Math.sin(time * 3.4) * 5.0;
+    }
+
+    // 移动端动态跟随暖灯 + 紧跟玩家的 512 阴影相机（阴影更清晰且大幅裁剪远处 Draw Call）
+    if (this.mobile && playerPos) {
+      if (this.mobileWarmLight && this.mobileWarmAnchors) {
+        const anchors = this.mobileWarmAnchors;
+        const pz = playerPos.z;
+        let a = anchors[0];
+        let b = anchors[0];
+        let t = 0;
+        if (pz <= anchors[anchors.length - 1].z) {
+          a = b = anchors[anchors.length - 1];
+        } else {
+          for (let i = 0; i < anchors.length - 1; i++) {
+            if (pz <= anchors[i].z && pz >= anchors[i + 1].z) {
+              a = anchors[i];
+              b = anchors[i + 1];
+              t = (anchors[i].z - pz) / Math.max(0.001, anchors[i].z - anchors[i + 1].z);
+              break;
+            }
+          }
+        }
+        const tx = a.x + (b.x - a.x) * t;
+        const ty = a.y + (b.y - a.y) * t;
+        const tz = a.z + (b.z - a.z) * t;
+        const ti = a.intensity + (b.intensity - a.intensity) * t + (pz < -55 ? Math.sin(time * 3.4) * 4.0 : 0);
+        const td = a.distance + (b.distance - a.distance) * t;
+        const k = Math.min(1, dt * 6);
+        this.mobileWarmLight.position.x += (tx - this.mobileWarmLight.position.x) * k;
+        this.mobileWarmLight.position.y += (ty - this.mobileWarmLight.position.y) * k;
+        this.mobileWarmLight.position.z += (tz - this.mobileWarmLight.position.z) * k;
+        this.mobileWarmLight.intensity += (ti - this.mobileWarmLight.intensity) * k;
+        this.mobileWarmLight.distance += (td - this.mobileWarmLight.distance) * k;
+      }
+
+      if (this.moonLight) {
+        // 按 0.25 单位量化步进防阴影边缘抖动
+        const qx = Math.round(playerPos.x * 4) * 0.25;
+        const qy = Math.round(playerPos.y * 4) * 0.25;
+        const qz = Math.round(playerPos.z * 4) * 0.25;
+        this.moonLight.target.position.set(qx, qy, qz);
+        this.moonLight.position.set(qx + 16, qy + 13, qz + 4);
+        this.moonLight.target.updateMatrixWorld();
+      }
     }
   }
 };

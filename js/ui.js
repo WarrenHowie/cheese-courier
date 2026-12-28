@@ -44,6 +44,11 @@ window.CheeseCourier.UIManager = class UIManager {
     this.integrityNodes = [];
     this.lastIntegrity = -1;
     this.lastMaxIntegrity = -1;
+    this.lastTimerText = '';
+    this.lastWarnTime = null;
+    this.lastCrumbsText = '';
+    this.lastBoostWidth = '';
+    this.lastFpsText = '';
     this.lastBoostRingPct = -1;
     this.lastBoostLow = null;
 
@@ -117,17 +122,35 @@ window.CheeseCourier.UIManager = class UIManager {
 
   updateHud({ elapsed, timeLimit, crumbs, totalCrumbs, integrity, maxIntegrity, boostEnergy, boostCooldown, fps }) {
     const remain = Math.max(0, timeLimit - elapsed);
-    this.elTimer.textContent = `${this.formatTime(elapsed)} / 剩 ${Math.ceil(remain)}s`;
-    this.elTimer.classList.toggle('warn-time', remain <= 20);
-    this.elCrumbs.textContent = `${crumbs} / ${totalCrumbs}`;
+    const timerText = `${this.formatTime(elapsed)} / 剩 ${Math.ceil(remain)}s`;
+    if (timerText !== this.lastTimerText) {
+      this.elTimer.textContent = timerText;
+      this.lastTimerText = timerText;
+    }
+    const warnTime = remain <= 20;
+    if (warnTime !== this.lastWarnTime) {
+      this.elTimer.classList.toggle('warn-time', warnTime);
+      this.lastWarnTime = warnTime;
+    }
+
+    const crumbsText = `${crumbs} / ${totalCrumbs}`;
+    if (crumbsText !== this.lastCrumbsText) {
+      this.elCrumbs.textContent = crumbsText;
+      this.lastCrumbsText = crumbsText;
+    }
+
     const clampedBoost = Math.max(0, Math.min(100, boostEnergy));
-    this.elBoostFill.style.width = `${clampedBoost}%`;
+    const boostPctInt = Math.round(clampedBoost);
+    const boostWidth = `${boostPctInt}%`;
+    if (boostWidth !== this.lastBoostWidth) {
+      this.elBoostFill.style.width = boostWidth;
+      this.lastBoostWidth = boostWidth;
+    }
 
     if (this.elTouchBoostRing && this.btnTouchBoost) {
-      const pctInt = Math.round(clampedBoost);
-      if (pctInt !== this.lastBoostRingPct) {
-        this.elTouchBoostRing.style.setProperty('--boost-pct', `${pctInt}%`);
-        this.lastBoostRingPct = pctInt;
+      if (boostPctInt !== this.lastBoostRingPct) {
+        this.elTouchBoostRing.style.setProperty('--boost-pct', boostWidth);
+        this.lastBoostRingPct = boostPctInt;
       }
       const isLow = clampedBoost <= 8 || (boostCooldown && boostCooldown > 0);
       if (isLow !== this.lastBoostLow) {
@@ -137,7 +160,11 @@ window.CheeseCourier.UIManager = class UIManager {
     }
 
     if (typeof fps === 'number') {
-      this.elFps.textContent = `${fps} FPS`;
+      const fpsText = `${fps} FPS`;
+      if (fpsText !== this.lastFpsText) {
+        this.elFps.textContent = fpsText;
+        this.lastFpsText = fpsText;
+      }
     }
 
     if (maxIntegrity !== this.lastMaxIntegrity) {

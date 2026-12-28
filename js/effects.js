@@ -6,8 +6,10 @@ window.CheeseCourier = window.CheeseCourier || {};
  * 包含：空中浮尘、跳跃/落地尘粒、奶酪碎块与缺角飞出、面包屑闪光、洞口闪烁小星星、通关彩纸、镜头震动
  */
 window.CheeseCourier.EffectsManager = class EffectsManager {
-  constructor(scene) {
+  constructor(scene, options = {}) {
     this.scene = scene;
+    this.mobile = !!options.mobile;
+    this.maxParticles = this.mobile ? 52 : 110;
     this.particles = [];
     this.goalStars = [];
     this.dustPoints = null;
@@ -65,8 +67,8 @@ window.CheeseCourier.EffectsManager = class EffectsManager {
     c.fillRect(0, 0, 32, 32);
     const dotTex = new THREE.CanvasTexture(cvs);
 
-    // 克制的 48 颗温暖空气浮尘（漂浮在夜间吊灯光柱下）
-    const count = 48;
+    // 空气浮尘（移动端减半以降低透明片元过绘）
+    const count = this.mobile ? 22 : 48;
     const positions = new Float32Array(count * 3);
     for (let i = 0; i < count; i++) {
       positions[i * 3] = -6.4 + Math.random() * 14.0;
@@ -101,7 +103,7 @@ window.CheeseCourier.EffectsManager = class EffectsManager {
     this.goalStars.forEach((s) => this.scene.remove(s.mesh));
     this.goalStars = [];
     for (let i = 0; i < 10; i++) {
-      const mesh = new THREE.Mesh(this.geoStar, this.matStar.clone());
+      const mesh = new THREE.Mesh(this.geoStar, this.matStar);
       const angle = (i / 10) * Math.PI * 2;
       const radius = 0.95 + (i % 3) * 0.34;
       mesh.position.set(
@@ -125,7 +127,7 @@ window.CheeseCourier.EffectsManager = class EffectsManager {
 
   _spawnMeshParticle(mesh, vx, vy, vz, life, gravity = 9.5, spin = 6, shrink = true) {
     // 严格控制最大同时存在粒子数，保证 60fps
-    if (this.particles.length >= 110) {
+    if (this.particles.length >= this.maxParticles) {
       const old = this.particles.shift();
       this.scene.remove(old.mesh);
     }
@@ -240,7 +242,8 @@ window.CheeseCourier.EffectsManager = class EffectsManager {
   }
 
   spawnVictoryConfetti(x, y, z) {
-    for (let i = 0; i < 55; i++) {
+    const count = this.mobile ? 28 : 55;
+    for (let i = 0; i < count; i++) {
       const mat = this.confettiMats[i % this.confettiMats.length];
       const m = new THREE.Mesh(this.geoConfetti, mat);
       m.position.set(
