@@ -32,6 +32,9 @@ window.CheeseCourier.UIManager = class UIManager {
     this.btnMuteHud = document.getElementById('btn-mute-hud');
     this.btnMutePause = document.getElementById('btn-mute-pause');
     this.btnMuteTitle = document.getElementById('btn-mute-title');
+    this.btnBgmHud = document.getElementById('btn-bgm-hud');
+    this.btnBgmPause = document.getElementById('btn-bgm-pause');
+    this.btnBgmTitle = document.getElementById('btn-bgm-title');
 
     this.elTitlePlayerName = document.getElementById('title-player-name');
     this.elTitleBestBar = document.getElementById('title-best-bar');
@@ -121,12 +124,46 @@ window.CheeseCourier.UIManager = class UIManager {
     this.btnMuteHud.addEventListener('click', handleMute);
     this.btnMutePause.addEventListener('click', handleMute);
     if (this.btnMuteTitle) this.btnMuteTitle.addEventListener('click', handleMute);
+
+    const handleBgm = () => {
+      const enabled = this.cb.onToggleBgm();
+      this.syncBgm(enabled);
+    };
+    if (this.btnBgmHud) this.btnBgmHud.addEventListener('click', handleBgm);
+    if (this.btnBgmPause) this.btnBgmPause.addEventListener('click', handleBgm);
+    if (this.btnBgmTitle) this.btnBgmTitle.addEventListener('click', handleBgm);
   }
 
   syncMute(muted) {
     this.btnMuteHud.textContent = muted ? '🔇' : '🔊';
-    this.btnMutePause.textContent = muted ? '开启音效' : '静音';
-    if (this.btnMuteTitle) this.btnMuteTitle.textContent = muted ? '🔇' : '🔊';
+    this.btnMuteHud.classList.toggle('audio-off', !!muted);
+    this.btnMuteHud.title = muted ? '音效已关（点击开启）' : '开关音效';
+    this.btnMutePause.textContent = muted ? '🔇 音效关' : '🔊 音效开';
+    this.btnMutePause.classList.toggle('audio-off', !!muted);
+    if (this.btnMuteTitle) {
+      this.btnMuteTitle.textContent = muted ? '🔇' : '🔊';
+      this.btnMuteTitle.classList.toggle('audio-off', !!muted);
+      this.btnMuteTitle.title = muted ? '音效已关（点击开启）' : '开关音效';
+    }
+  }
+
+  syncBgm(enabled) {
+    const off = !enabled;
+    const tip = off ? '背景音乐已关（点击开启）' : '开关背景音乐';
+    if (this.btnBgmHud) {
+      this.btnBgmHud.textContent = '🎵';
+      this.btnBgmHud.classList.toggle('audio-off', off);
+      this.btnBgmHud.title = tip;
+    }
+    if (this.btnBgmTitle) {
+      this.btnBgmTitle.textContent = '🎵';
+      this.btnBgmTitle.classList.toggle('audio-off', off);
+      this.btnBgmTitle.title = tip;
+    }
+    if (this.btnBgmPause) {
+      this.btnBgmPause.textContent = off ? '🎵 音乐关' : '🎵 音乐开';
+      this.btnBgmPause.classList.toggle('audio-off', off);
+    }
   }
 
   hasOpenSubModal() {

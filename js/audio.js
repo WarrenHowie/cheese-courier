@@ -2,13 +2,19 @@
 window.CheeseCourier = window.CheeseCourier || {};
 
 /**
- * Web Audio API 现场合成音效模块（零外部音频文件）
- * 包含：连续滚动木质/奶酪声、跳跃声、落地声、面包屑叮声、加速呼啸、撞击/捕鼠夹弹飞声、检查点提示、通关旋律
+ * Web Audio API 现场合成音效 + 动态 BGM 音频引擎（零外部音频文件）
+ * 包含：
+ * - 动态程序化 BGM（由 BgmPlayer 驱动：大厅圆舞曲 / 游玩轻爵士 / 暂停闷响 / 冲刺与倒计时动态变化）
+ * - 连续滚动木质/奶酪声、跳跃声、落地声、面包屑叮声、加速呼啸、撞击/捕鼠夹弹飞声、检查点提示、通关旋律
+ * - BGM 与音效独立开关，自动持久化到 localStorage，总输出经 DynamicsCompressor 防叠加爆音
  */
 window.CheeseCourier.AudioEngine = class AudioEngine {
   constructor() {
+    this.storageKey = 'cheese_courier_audio_v1';
     this.ctx = null;
-    this.muted = false;
+    this.masterOut = null;
+    this.muted = false;       // 音效静音开关
+    this.bgmEnabled = true;   // BGM 开关
     this.rollGain = null;
     this.rollFilter = null;
     this.rollOsc = null;
@@ -16,28 +22,98 @@ window.CheeseCourier.AudioEngine = class AudioEngine {
     this.rollStarted = false;
     this.crumbCombo = 0;
     this.lastCrumbTime = 0;
+
+    this._loadPrefs();
+
+    this.bgm = window.CheeseCourier.BgmPlayer
+      ? new window.CheeseCourier.BgmPlayer()
+      : null;
+    if (this.bgm) {
+      this.bgm.setEnabled(this.bgmEnabled);
+    }
+  }
+
+  _loadPrefs() {
+    try {
+      const raw = window.localStorage.getItem(this.storageKey);
+      if (!raw) return;
+      const parsed = JSON.parse(raw);
+      if (typeof parsed.muted === 'boolean') this.muted = parsed.muted;
+      if (typeof parsed.bgmEnabled === 'boolean') this.bgmEnabled = parsed.bgmEnabled;
+    } catch (_) {
+      // ignore storage errors
+    }
+  }
+
+  _savePrefs() {
+    try {
+      window.localStorage.setItem(this.storageKey, JSON.stringify({
+        muted: this.muted,
+        bgmEnabled: this.bgmEnabled
+      }));
+    } catch (_) {
+      // ignore storage errors
+    }
   }
 
   unlock() {
-    if (this.muted) return null;
+    if (this.muted && !this.bgmEnabled) return null;
+    if (
+      this.ctx &&
+      this.ctx.state === 'running' &&
+      this.rollStarted &&
+      (!this.bgm || this.bgm.ac === this.ctx)
+    ) {
+      return this.ctx;
+    }
     if (!this.ctx) {
       const AC = window.AudioContext || window.webkitAudioContext;
       if (!AC) return null;
       this.ctx = new AC();
+      this._initMasterBus();
     }
     if (this.ctx.state === 'suspended' || this.ctx.state === 'interrupted') {
-      this.ctx.resume().catch(() => {});
+      this.ctx.resume().then(() => {
+        if (this.bgm) this.bgm.onAudioResumed();
+      }).catch(() => {});
     }
     if (!this.rollStarted && this.ctx) {
       this._initRollLoop();
     }
+    if (this.bgm && this.ctx && this.bgm.ac !== this.ctx) {
+      this.bgm.attach(this.ctx, this.masterOut || this.ctx.destination);
+    }
     return this.ctx;
+  }
+
+  _initMasterBus() {
+    const ac = this.ctx;
+    if (!ac) return;
+    if (typeof ac.createDynamicsCompressor === 'function') {
+      const comp = ac.createDynamicsCompressor();
+      comp.threshold.value = -12;
+      comp.knee.value = 18;
+      comp.ratio.value = 4;
+      comp.attack.value = 0.005;
+      comp.release.value = 0.14;
+      comp.connect(ac.destination);
+      this.masterOut = comp;
+    } else {
+      this.masterOut = ac.destination;
+    }
+  }
+
+  _getSfxContext() {
+    if (this.muted) return null;
+    return this.unlock();
   }
 
   _initRollLoop() {
     const ac = this.ctx;
     if (!ac || this.rollStarted) return;
     this.rollStarted = true;
+
+    const out = this.masterOut || ac.destination;
 
     // 1. 柔和循环滚动摩擦噪声（带通滤波模拟木台面/地板滚轮声）
     const len = ac.sampleRate * 2;
@@ -64,7 +140,7 @@ window.CheeseCourier.AudioEngine = class AudioEngine {
 
     noise.connect(filter);
     filter.connect(gain);
-    gain.connect(ac.destination);
+    gain.connect(out);
     noise.start();
 
     // 2. 低沉柔和的轮体滚动共鸣
@@ -74,7 +150,7 @@ window.CheeseCourier.AudioEngine = class AudioEngine {
     const oscGain = ac.createGain();
     oscGain.gain.value = 0.0001;
     osc.connect(oscGain);
-    oscGain.connect(ac.destination);
+    oscGain.connect(out);
     osc.start();
 
     this.rollFilter = filter;
@@ -84,15 +160,66 @@ window.CheeseCourier.AudioEngine = class AudioEngine {
   }
 
   setMuted(muted) {
-    this.muted = muted;
+    this.muted = !!muted;
+    this._savePrefs();
     if (this.muted) {
       this.updateRoll(0, false);
+    } else {
+      this.unlock();
     }
   }
 
   toggleMute() {
     this.setMuted(!this.muted);
     return this.muted;
+  }
+
+  setBgmEnabled(enabled) {
+    this.bgmEnabled = !!enabled;
+    this._savePrefs();
+    if (this.bgm) {
+      this.bgm.setEnabled(this.bgmEnabled);
+    }
+    if (this.bgmEnabled) {
+      this.unlock();
+    }
+  }
+
+  toggleBgm() {
+    this.setBgmEnabled(!this.bgmEnabled);
+    return this.bgmEnabled;
+  }
+
+  setBgmMode(mode) {
+    if (this.bgm) {
+      this.bgm.setMode(mode);
+    }
+  }
+
+  setBgmDynamics(opts) {
+    if (this.bgm) {
+      this.bgm.setDynamics(opts);
+    }
+  }
+
+  suspendAll() {
+    this.updateRoll(0, false);
+    if (this.bgm) {
+      this.bgm.setSuspended(true);
+    }
+  }
+
+  resumeAll() {
+    if (this.bgm) {
+      this.bgm.setSuspended(false);
+    }
+    if (!this.muted || this.bgmEnabled) {
+      if (this.ctx && (this.ctx.state === 'suspended' || this.ctx.state === 'interrupted')) {
+        this.ctx.resume().then(() => {
+          if (this.bgm) this.bgm.onAudioResumed();
+        }).catch(() => {});
+      }
+    }
   }
 
   /**
@@ -115,7 +242,7 @@ window.CheeseCourier.AudioEngine = class AudioEngine {
   }
 
   _tone(type, f1, f2, dur, peak = 0.14, delay = 0) {
-    const ac = this.unlock();
+    const ac = this._getSfxContext();
     if (!ac) return;
     const t = ac.currentTime + delay;
     const osc = ac.createOscillator();
@@ -129,13 +256,13 @@ window.CheeseCourier.AudioEngine = class AudioEngine {
     g.gain.linearRampToValueAtTime(peak, t + 0.012);
     g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
     osc.connect(g);
-    g.connect(ac.destination);
+    g.connect(this.masterOut || ac.destination);
     osc.start(t);
     osc.stop(t + dur + 0.03);
   }
 
   _noiseBurst(dur, peak = 0.1, freq = 900) {
-    const ac = this.unlock();
+    const ac = this._getSfxContext();
     if (!ac) return;
     const len = Math.max(1, Math.floor(ac.sampleRate * dur));
     const buf = ac.createBuffer(1, len, ac.sampleRate);
@@ -154,7 +281,7 @@ window.CheeseCourier.AudioEngine = class AudioEngine {
     g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
     src.connect(f);
     f.connect(g);
-    g.connect(ac.destination);
+    g.connect(this.masterOut || ac.destination);
     src.start(t);
   }
 

@@ -1202,11 +1202,44 @@ body.compact-landscape .checklist {
   line-height: 1;
 }
 
-/* 双列次级按钮组（暂停/失败/通关页省高度更好点） */
+/* 双列/三列次级按钮组（暂停/失败/通关页省高度更好点） */
 .btn-row {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 8px;
+}
+
+.btn-row-3 {
+  grid-template-columns: repeat(3, 1fr);
+}
+
+.btn-row-3 .btn-secondary {
+  padding-left: 8px;
+  padding-right: 8px;
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+
+/* 音乐/音效关闭时的视觉区分（置灰 + 斜线） */
+.audio-off {
+  position: relative;
+  opacity: 0.56;
+  filter: grayscale(0.45);
+}
+
+.hud-icon-btn.audio-off::after,
+.title-icon-only.audio-off::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 22px;
+  height: 2px;
+  border-radius: 2px;
+  background: #ff8b7b;
+  transform: translate(-50%, -50%) rotate(-38deg);
+  pointer-events: none;
+  box-shadow: 0 0 3px rgba(0, 0, 0, 0.75);
 }
 
 .vic-rank-status {

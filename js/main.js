@@ -111,6 +111,7 @@ window.CheeseCourier.GameApp = class GameApp {
     this.player.resetTo(this.level.spawn, false);
     this._snapCameraToPlayer();
     this.ui.showScreen('start');
+    this.audio.setBgmMode('title');
     this._syncHud();
 
     window.__CHEESE_GAME__ = this;
@@ -291,10 +292,13 @@ window.CheeseCourier.GameApp = class GameApp {
       onRestartFull: () => this.startNewRun(),
       onReturnHome: () => this.returnToTitle(),
       onToggleMute: () => this.audio.toggleMute(),
+      onToggleBgm: () => this.audio.toggleBgm(),
       onOpenLeaderboard: (editName) => this.openLeaderboard(editName),
       onRefreshLeaderboard: () => this.refreshLeaderboard(),
       onSavePlayerName: (rawName) => this.savePlayerName(rawName)
     });
+    this.ui.syncMute(this.audio.muted);
+    this.ui.syncBgm(this.audio.bgmEnabled);
     this.ui.syncPlayerProfile(
       this.leaderboard.getPlayerName(),
       this.leaderboard.getPersonalBest(this.level.id)
@@ -333,6 +337,7 @@ window.CheeseCourier.GameApp = class GameApp {
   returnToTitle() {
     this._resetAllInputs();
     this.audio.updateRoll(0, false);
+    this.audio.setBgmMode('title');
     this.effects.clearTransient();
     this.obstacles.resetAll();
     this.player.resetTo(this.level.spawn, false);
@@ -345,6 +350,16 @@ window.CheeseCourier.GameApp = class GameApp {
   }
 
   _bindInputs() {
+    // 0. 首次用户交互解锁浏览器音频策略，让大厅 BGM 自动平滑淡入
+    const unlockOnGesture = (e) => {
+      if (e && e.target && e.target.closest && e.target.closest('#btn-bgm-title, #btn-bgm-hud, #btn-bgm-pause')) {
+        return;
+      }
+      this.audio.unlock();
+    };
+    window.addEventListener('pointerdown', unlockOnGesture, { capture: true, passive: true });
+    window.addEventListener('keydown', unlockOnGesture, { capture: true, passive: true });
+
     // 1. 键盘操控（含 Q / E 自由旋转视角）
     window.addEventListener('keydown', (e) => {
       // 正在输入框修改昵称时放行全部按键，避免误触开始/重开/跳跃快捷键
@@ -466,18 +481,24 @@ window.CheeseCourier.GameApp = class GameApp {
       this.camDist = Math.max(this.minDist, Math.min(this.maxDist, this.camDist + e.deltaY * 0.0022));
     }, { passive: false });
 
-    // 4. 失焦 / 切后台（手机回桌面、接电话、切微信窗口）安全自动暂停
+    // 4. 失焦 / 切后台（手机回桌面、接电话、切微信窗口）安全自动暂停并挂起 BGM
     const handleBackground = () => {
       this._resetAllInputs();
+      this.audio.suspendAll();
       if (this.state === 'playing') {
         this.togglePause();
-      } else {
-        this.audio.updateRoll(0, false);
+      }
+    };
+    const handleForeground = () => {
+      if (!document.hidden) {
+        this.audio.resumeAll();
       }
     };
     window.addEventListener('blur', handleBackground);
+    window.addEventListener('focus', handleForeground);
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) handleBackground();
+      else handleForeground();
     });
   }
 
@@ -820,6 +841,8 @@ window.CheeseCourier.GameApp = class GameApp {
     this._snapCameraToPlayer();
 
     this.state = 'playing';
+    this.audio.setBgmDynamics({ urgent: false, boosting: false });
+    this.audio.setBgmMode('playing');
     this.ui.showScreen('playing');
     const startHint = this.isTouchMode
       ? '左手摇杆随视角移动 · 单指滑屏 360° 转视角 · 右下键跳跃与加速'
@@ -843,6 +866,7 @@ window.CheeseCourier.GameApp = class GameApp {
     this._snapCameraToPlayer();
 
     this.state = 'playing';
+    this.audio.setBgmMode('playing');
     this.ui.showScreen('playing');
     this.ui.showToast(`respawn_${Date.now()}`, '已回到检查点', this.currentCheckpoint.name, 2.5);
     this._syncHud();
@@ -853,9 +877,12 @@ window.CheeseCourier.GameApp = class GameApp {
       this.state = 'paused';
       this._resetAllInputs();
       this.audio.updateRoll(0, false);
+      this.audio.setBgmMode('paused');
       this.ui.showScreen('pause'); // showScreen 会同步隐藏底部 toast 横幅
     } else if (this.state === 'paused') {
       this.state = 'playing';
+      this.audio.unlock();
+      this.audio.setBgmMode('playing');
       this.ui.showScreen('playing');
       this.lastTime = performance.now();
     }
@@ -867,6 +894,7 @@ window.CheeseCourier.GameApp = class GameApp {
     this._resetAllInputs();
     this.player.invulnTimer = 0;
     this.player.root.visible = true;
+    this.audio.setBgmMode('silent');
     this.audio.playFail();
     this.ui.setBoostEffect(false);
     this.ui.showFail(reason, this.currentCheckpoint.name, isTimeout);
@@ -881,6 +909,7 @@ window.CheeseCourier.GameApp = class GameApp {
     this.player.root.visible = true;
     this.victoryTimer = 0;
     this.ui.setBoostEffect(false);
+    this.audio.setBgmMode('silent');
     this.audio.playVictory();
     this.effects.spawnVictoryConfetti(this.level.goal.x, this.level.goal.y + 0.9, this.level.goal.z + 0.8);
     this.ui.showToast('victory_toast', '🎉 送达老鼠洞！', '奶酪成功入库，正在统计星级评价…', 1.8);
@@ -1119,6 +1148,10 @@ window.CheeseCourier.GameApp = class GameApp {
       } else {
         const pRes = this.player.update(dt, this.input, this.camYaw, this.audio, this.effects, this.worldTime);
         this.ui.setBoostEffect(this.player.isBoosting);
+        this.audio.setBgmDynamics({
+          urgent: (this.level.timeLimit - this.elapsed) <= 25,
+          boosting: this.player.isBoosting
+        });
 
         const oRes = this.obstacles.update(dt, this.worldTime, this.player, this.effects, this.audio, false);
         if (oRes.crumbCollected) {
