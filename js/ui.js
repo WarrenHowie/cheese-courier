@@ -14,6 +14,7 @@ window.CheeseCourier.UIManager = class UIManager {
 
     this.elHud = document.getElementById('hud');
     this.elTimer = document.getElementById('hud-timer');
+    this.elCrumbsLabel = document.getElementById('hud-crumbs-label');
     this.elCrumbs = document.getElementById('hud-crumbs');
     this.elIntegrity = document.getElementById('hud-integrity');
     this.elBoostFill = document.getElementById('hud-boost-fill');
@@ -36,10 +37,15 @@ window.CheeseCourier.UIManager = class UIManager {
     this.btnBgmPause = document.getElementById('btn-bgm-pause');
     this.btnBgmTitle = document.getElementById('btn-bgm-title');
 
+    this.elTitleLevelBadge = document.getElementById('title-level-badge');
+    this.btnLevel1 = document.getElementById('btn-level-1');
+    this.btnLevel2 = document.getElementById('btn-level-2');
     this.elTitlePlayerName = document.getElementById('title-player-name');
     this.elTitleBestBar = document.getElementById('title-best-bar');
 
     this.modalLeaderboard = document.getElementById('modal-leaderboard');
+    this.tabLbLevel1 = document.getElementById('tab-lb-level1');
+    this.tabLbLevel2 = document.getElementById('tab-lb-level2');
     this.elLbModeBadge = document.getElementById('lb-mode-badge');
     this.elLbPlayerName = document.getElementById('lb-player-name');
     this.elLbMySummary = document.getElementById('lb-my-summary');
@@ -48,6 +54,9 @@ window.CheeseCourier.UIManager = class UIManager {
     this.elLbList = document.getElementById('lb-list');
     this.elLbFooterNote = document.getElementById('lb-footer-note');
     this.elVicRankStatus = document.getElementById('vic-rank-status');
+    this.elVicCrumbsLabel = document.getElementById('vic-crumbs-label');
+    this.btnVictoryNext = document.getElementById('btn-victory-next');
+    this.elCtrlStarTipText = document.getElementById('ctrl-star-tip-text');
 
     // WebGL 上下文提示与减弱动态偏好
     this.elWebglNotice = document.getElementById('webgl-notice');
@@ -119,8 +128,37 @@ window.CheeseCourier.UIManager = class UIManager {
     document.getElementById('btn-fail-home').addEventListener('click', () => this.cb.onReturnHome());
 
     document.getElementById('btn-victory-retry').addEventListener('click', () => this.cb.onRestartFull());
+    if (this.btnVictoryNext) {
+      this.btnVictoryNext.addEventListener('click', () => {
+        if (this.cb.onNextLevel) this.cb.onNextLevel();
+      });
+    }
     document.getElementById('btn-victory-leaderboard').addEventListener('click', () => this.cb.onOpenLeaderboard(false));
     document.getElementById('btn-victory-home').addEventListener('click', () => this.cb.onReturnHome());
+
+    // 大厅选关按钮
+    if (this.btnLevel1) {
+      this.btnLevel1.addEventListener('click', () => {
+        if (this.cb.onSelectLevel) this.cb.onSelectLevel('level1');
+      });
+    }
+    if (this.btnLevel2) {
+      this.btnLevel2.addEventListener('click', () => {
+        if (this.cb.onSelectLevel) this.cb.onSelectLevel('level2');
+      });
+    }
+
+    // 排行榜双关切换 Tab
+    if (this.tabLbLevel1) {
+      this.tabLbLevel1.addEventListener('click', () => {
+        if (this.cb.onSelectLeaderboardLevel) this.cb.onSelectLeaderboardLevel('level1');
+      });
+    }
+    if (this.tabLbLevel2) {
+      this.tabLbLevel2.addEventListener('click', () => {
+        if (this.cb.onSelectLeaderboardLevel) this.cb.onSelectLeaderboardLevel('level2');
+      });
+    }
 
     // 待开始大厅：排行榜、皮肤衣橱、操作指南、快捷改昵称
     document.getElementById('btn-open-leaderboard').addEventListener('click', () => this.cb.onOpenLeaderboard(false));
@@ -399,21 +437,64 @@ window.CheeseCourier.UIManager = class UIManager {
     }
   }
 
-  syncPlayerProfile(name, personalBest) {
+  syncLevelMeta(level) {
+    if (!level) return;
+    const isLevel2 = level.id === 'level2';
+    if (this.elTitleLevelBadge) {
+      this.elTitleLevelBadge.textContent = level.name || (isLevel2 ? '第二关 · 雷雨古堡盛宴' : '第一关 · 深夜巨人厨房');
+    }
+    if (this.btnLevel1) {
+      this.btnLevel1.classList.toggle('active', !isLevel2);
+      this.btnLevel1.setAttribute('aria-selected', String(!isLevel2));
+    }
+    if (this.btnLevel2) {
+      this.btnLevel2.classList.toggle('active', isLevel2);
+      this.btnLevel2.setAttribute('aria-selected', String(isLevel2));
+    }
+    const icon = level.collectibleIcon || '🍞';
+    const label = level.collectibleLabel || '面包屑';
+    if (this.elCrumbsLabel) {
+      this.elCrumbsLabel.textContent = `${icon} ${label}`;
+    }
+    if (this.elVicCrumbsLabel) {
+      this.elVicCrumbsLabel.textContent = `收集${label}`;
+    }
+    if (this.elCtrlStarTipText && level.starThresholds) {
+      const r = level.starThresholds;
+      this.elCtrlStarTipText.textContent = `≤ ${r.fastTime} 秒送达 · 收集 ≥ ${r.minCrumbsThreeStar} 份${label} · 奶酪完整度 ≥ ${r.minIntegrityThreeStar} 格`;
+    }
+  }
+
+  syncLeaderboardLevelTab(levelId) {
+    const isL2 = levelId === 'level2';
+    if (this.tabLbLevel1) {
+      this.tabLbLevel1.classList.toggle('active', !isL2);
+      this.tabLbLevel1.setAttribute('aria-selected', String(!isL2));
+    }
+    if (this.tabLbLevel2) {
+      this.tabLbLevel2.classList.toggle('active', isL2);
+      this.tabLbLevel2.setAttribute('aria-selected', String(isL2));
+    }
+  }
+
+  syncPlayerProfile(name, personalBest, level = null) {
     if (this.elTitlePlayerName) this.elTitlePlayerName.textContent = name;
     if (this.elLbPlayerName) this.elLbPlayerName.textContent = name;
 
+    const icon = (level && level.collectibleIcon) || '🍞';
     if (personalBest) {
       const starsStr = '★'.repeat(personalBest.stars) + '☆'.repeat(3 - personalBest.stars);
       const secStr = (personalBest.elapsed_ms / 1000).toFixed(1);
-      const summary = `${starsStr} · ${secStr}s · 🍞${personalBest.crumbs}`;
-      if (this.elTitleBestBar) this.elTitleBestBar.textContent = `个人最佳：${summary}`;
+      const summary = `${starsStr} · ${secStr}s · ${icon}${personalBest.crumbs}`;
+      if (this.elTitleBestBar) this.elTitleBestBar.textContent = `本关最佳：${summary}`;
       if (this.elLbMySummary) this.elLbMySummary.textContent = `最佳 ${summary}`;
     } else {
       if (this.elTitleBestBar) {
-        this.elTitleBestBar.textContent = '踩着大奶酪轮闯入巨人厨房，安全滚进暖光老鼠洞！';
+        this.elTitleBestBar.textContent = (level && level.id === 'level2')
+          ? '穿越暴雨古堡、跃过断桥与酒桶阵，尝遍盛宴珍馐冲进壁炉秘门！'
+          : '踩着大奶酪轮闯入巨人厨房，安全滚进暖光老鼠洞！';
       }
-      if (this.elLbMySummary) this.elLbMySummary.textContent = '暂无通关记录';
+      if (this.elLbMySummary) this.elLbMySummary.textContent = '本关暂无通关记录';
     }
   }
 
@@ -436,12 +517,15 @@ window.CheeseCourier.UIManager = class UIManager {
     return error || '无法连接云端';
   }
 
-  renderLeaderboard({ mode, entries, myClientId, error, rejectionKind, httpStatus }) {
+  renderLeaderboard({ mode, entries, myClientId, error, rejectionKind, httpStatus, levelId = 'level1' }) {
+    const isL2 = levelId === 'level2';
+    const itemIcon = isL2 ? '🍗' : '🍞';
+    const itemName = isL2 ? '古堡珍馐' : '面包屑';
     this.elLbModeBadge.className = 'lb-mode-badge';
     if (mode === 'online') {
       this.elLbModeBadge.classList.add('online');
       this.elLbModeBadge.textContent = '☁️ 全服实时榜';
-      this.elLbFooterNote.textContent = '按 星级 → 用时 → 面包屑 排行 · 全服实时同步，每人保留个人最佳';
+      this.elLbFooterNote.textContent = `按 星级 → 用时 → ${itemName} 排行 · 全服实时同步，每人保留个人最佳`;
     } else if (mode === 'local_fallback') {
       const isNetwork = (rejectionKind || 'network') === 'network';
       this.elLbModeBadge.classList.add(isNetwork ? 'local' : 'error');
@@ -459,8 +543,8 @@ window.CheeseCourier.UIManager = class UIManager {
       const empty = document.createElement('div');
       empty.className = 'lb-empty';
       empty.textContent = mode === 'online'
-        ? '全服榜单虚位以待！完成首趟配送即可成为第 1 名 🧀'
-        : '还没有通关记录哦！快去把第一块奶酪送进老鼠洞吧 🧀';
+        ? (isL2 ? '雷雨古堡全服榜虚位以待！率先通关成为第 1 名 ⛈️' : '全服榜单虚位以待！完成首趟配送即可成为第 1 名 🧀')
+        : '本关还没有通关记录哦！快去把奶酪送进终点吧 🧀';
       this.elLbList.appendChild(empty);
       return;
     }
@@ -515,7 +599,7 @@ window.CheeseCourier.UIManager = class UIManager {
       timeSpan.textContent = `${((item.elapsed_ms || 0) / 1000).toFixed(1)}s`;
       const crumbSpan = document.createElement('span');
       crumbSpan.className = 'lb-metric-sub';
-      crumbSpan.textContent = `🍞${item.crumbs || 0}`;
+      crumbSpan.textContent = `${itemIcon}${item.crumbs || 0}`;
       metricsEl.appendChild(timeSpan);
       metricsEl.appendChild(crumbSpan);
 
@@ -713,7 +797,7 @@ window.CheeseCourier.UIManager = class UIManager {
     this.showScreen('fail');
   }
 
-  showVictory({ stars, elapsed, crumbs, totalCrumbs, integrity, totalHits, maxIntegrity, rules }) {
+  showVictory({ stars, elapsed, crumbs, totalCrumbs, integrity, totalHits, maxIntegrity, rules, collectibleLabel = '面包屑', hasNextLevel = false }) {
     const starsEl = document.getElementById('victory-stars');
     starsEl.innerHTML = '';
     for (let i = 1; i <= 3; i++) {
@@ -737,9 +821,13 @@ window.CheeseCourier.UIManager = class UIManager {
 
     document.getElementById('vic-checklist').innerHTML = `
       <li class="${checkTime ? 'ok' : ''}">${checkTime ? '✓' : '○'} 快速送达（≤ ${rules.fastTime} 秒）</li>
-      <li class="${checkCrumbs ? 'ok' : ''}">${checkCrumbs ? '✓' : '○'} 沿途觅食（面包屑 ≥ ${rules.minCrumbsThreeStar} 颗）</li>
+      <li class="${checkCrumbs ? 'ok' : ''}">${checkCrumbs ? '✓' : '○'} 沿途觅食（${collectibleLabel} ≥ ${rules.minCrumbsThreeStar} 份）</li>
       <li class="${checkIntact ? 'ok' : ''}">${checkIntact ? '✓' : '○'} 完好奶酪（整局真实完整度 ≥ ${rules.minIntegrityThreeStar} 格）</li>
     `;
+
+    if (this.btnVictoryNext) {
+      this.btnVictoryNext.classList.toggle('hidden', !hasNextLevel);
+    }
 
     this.showScreen('victory');
   }

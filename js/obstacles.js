@@ -65,6 +65,7 @@ window.CheeseCourier.ObstacleManager = class ObstacleManager {
   }
 
   _buildObstacles() {
+    const castleObs = window.CheeseCourier.CastleObstacles;
     this.level.obstacles.forEach((cfg) => {
       if (cfg.type === 'staticCylinder') this._createStaticCylinder(cfg);
       else if (cfg.type === 'rollingPin') this._createRollingPin(cfg);
@@ -75,6 +76,14 @@ window.CheeseCourier.ObstacleManager = class ObstacleManager {
       else if (cfg.type === 'sugarStack') this._createSugarStack(cfg);
       else if (cfg.type === 'mousetrap') this._createMousetrap(cfg);
       else if (cfg.type === 'robotVacuum') this._createRobotVacuum(cfg);
+      else if (castleObs && cfg.type === 'flameVent') castleObs.createFlameVent.call(this, cfg);
+      else if (castleObs && cfg.type === 'castlePendulum') castleObs.createCastlePendulum.call(this, cfg);
+      else if (castleObs && cfg.type === 'bouncePad') castleObs.createBouncePad.call(this, cfg);
+      else if (castleObs && cfg.type === 'wineGoblet') castleObs.createWineGoblet.call(this, cfg);
+      else if (castleObs && cfg.type === 'candelabra') castleObs.createCandelabra.call(this, cfg);
+      else if (castleObs && cfg.type === 'cakeTower') castleObs.createCakeTower.call(this, cfg);
+      else if (castleObs && cfg.type === 'patrolKnight') castleObs.createPatrolKnight.call(this, cfg);
+      else if (castleObs && cfg.type === 'rollingBarrel') castleObs.createRollingBarrel.call(this, cfg);
     });
   }
 
@@ -510,6 +519,7 @@ window.CheeseCourier.ObstacleManager = class ObstacleManager {
   }
 
   _buildBreadcrumbs() {
+    const castleObs = window.CheeseCourier.CastleObstacles;
     const crumbGeo = new THREE.DodecahedronGeometry(0.19, 0);
     const crumbMat = new THREE.MeshStandardMaterial({
       color: 0xf6bf54,
@@ -526,6 +536,18 @@ window.CheeseCourier.ObstacleManager = class ObstacleManager {
     });
 
     this.level.breadcrumbs.forEach((b, idx) => {
+      if (b.food && castleObs) {
+        const built = castleObs.buildFoodCollectible.call(this, b);
+        this.breadcrumbs.push({
+          base: b,
+          group: built.group,
+          mesh: built.mesh,
+          collected: false,
+          phase: idx * 0.55
+        });
+        return;
+      }
+
       const g = new THREE.Group();
       g.position.set(b.x, b.y, b.z);
       const mesh = new THREE.Mesh(crumbGeo, crumbMat);
@@ -613,6 +635,8 @@ window.CheeseCourier.ObstacleManager = class ObstacleManager {
     this.obstacles.forEach((o) => {
       if (o.wobble) o.wobble = 0;
       if (o.snapTimer) o.snapTimer = 0;
+      if (o.cooldown) o.cooldown = 0;
+      if (o.springAnim) o.springAnim = 0;
     });
   }
 
@@ -701,8 +725,10 @@ window.CheeseCourier.ObstacleManager = class ObstacleManager {
   update(dt, time, player, effects, audio, isDummy = false) {
     let hitResult = null;
     let crumbCollected = false;
+    let royalFoodCollected = false;
     let checkpointReached = null;
     let anyPushOut = false;
+    const castleObs = window.CheeseCourier.CastleObstacles;
 
     // 1. 热茶蒸汽动画
     for (let i = 0; i < this.steamPuffs.length; i++) {
@@ -837,6 +863,10 @@ window.CheeseCourier.ObstacleManager = class ObstacleManager {
             if (res !== 'ignored') hitResult = res;
           }
         }
+      } else if (castleObs) {
+        const cRes = castleObs.updateObstacle.call(this, o, dt, time, player, effects, audio, isDummy);
+        if (cRes.pushed) anyPushOut = true;
+        if (cRes.hitResult) hitResult = cRes.hitResult;
       }
     }
 
@@ -860,11 +890,19 @@ window.CheeseCourier.ObstacleManager = class ObstacleManager {
         b.group.position.y = b.base.y + Math.sin(time * 3.1 + b.phase) * 0.09;
 
         const dist = Math.hypot(px - b.base.x, py - b.group.position.y, pz - b.base.z);
-        if (dist < 0.92) {
+        if (dist < 0.96) {
           b.collected = true;
           b.group.visible = false;
           crumbCollected = true;
-          audio.playBreadcrumb();
+          if (b.base.boostRefill) {
+            royalFoodCollected = true;
+            player.boostEnergy = Math.min(100, player.boostEnergy + b.base.boostRefill);
+            player.boostCooldown = 0;
+            if (audio && typeof audio.playRoyalFood === 'function') audio.playRoyalFood();
+            else audio.playBreadcrumb();
+          } else {
+            audio.playBreadcrumb();
+          }
           effects.spawnBreadcrumbBurst(b.base.x, b.group.position.y, b.base.z);
         }
       }
@@ -890,6 +928,6 @@ window.CheeseCourier.ObstacleManager = class ObstacleManager {
       }
     }
 
-    return { hitResult, crumbCollected, checkpointReached };
+    return { hitResult, crumbCollected, royalFoodCollected, checkpointReached };
   }
 };

@@ -9,8 +9,14 @@ window.CheeseCourier.LEVELS = window.CheeseCourier.LEVELS || {};
  */
 window.CheeseCourier.LEVELS.level1 = {
   id: 'level1',
+  theme: 'kitchen',
+  shortName: '第一关 · 深夜厨房',
   name: '第一关 · 深夜巨人厨房',
   subtitle: '橱柜台面 → 斜放砧板 → 巨人餐桌 → 褶皱桌布 → 墙角老鼠洞',
+  collectibleLabel: '面包屑',
+  collectibleIcon: '🍞',
+  spawnCheckpointName: '起点 · 橱柜台面',
+  minValidTimeMs: 12000,
   timeLimit: 120,
   starThresholds: {
     fastTime: 65,

@@ -2317,3 +2317,112 @@ body.compact-landscape .preview-act-btn {
     text-align: center;
   }
 }
+
+/* =========================================================
+ * 多关卡选择器（大厅胶囊切换 + 排行榜双关 Tab + 下一关按钮）
+ * ========================================================= */
+.level-switch {
+  display: inline-grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  padding: 4px;
+  border-radius: 999px;
+  background: rgba(18, 16, 26, 0.82);
+  border: 1.5px solid rgba(255, 218, 140, 0.3);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.36);
+  max-width: 100%;
+}
+
+.level-pill {
+  border: none;
+  border-radius: 999px;
+  padding: 7px 14px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #dfd0b8;
+  background: transparent;
+  cursor: pointer;
+  touch-action: manipulation;
+  white-space: nowrap;
+  transition: background 0.16s ease, color 0.16s ease, transform 0.1s ease;
+}
+
+.level-pill:hover {
+  color: #fff6e0;
+  background: rgba(255, 244, 218, 0.08);
+}
+
+.level-pill:active {
+  transform: scale(0.96);
+}
+
+.level-pill.active {
+  color: #362005;
+  background: linear-gradient(180deg, #ffe066 0%, #f3b324 100%);
+  box-shadow: 0 4px 12px rgba(243, 179, 36, 0.34);
+}
+
+.lb-level-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  padding: 4px;
+  border-radius: 12px;
+  background: rgba(255, 244, 218, 0.06);
+  border: 1px solid rgba(255, 224, 165, 0.14);
+  margin-bottom: 10px;
+}
+
+.lb-level-tab {
+  border: none;
+  border-radius: 9px;
+  padding: 7px 8px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #d6c5ab;
+  background: transparent;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.lb-level-tab.active {
+  color: #362005;
+  background: linear-gradient(180deg, #ffe066 0%, #f3b324 100%);
+  box-shadow: 0 3px 10px rgba(243, 179, 36, 0.28);
+}
+
+.btn-next-level {
+  color: #fff9e6;
+  background: linear-gradient(135deg, #5d4bd6 0%, #8e3fd4 52%, #c94b7d 100%);
+  box-shadow: 0 8px 22px rgba(120, 72, 220, 0.44);
+  border: 1px solid rgba(255, 232, 165, 0.45);
+}
+
+/* 手机横屏紧凑适配（确保选关条 + 最佳栏 + 底部三键完全落于屏内且不挡中央小鼠） */
+body.compact-landscape .level-switch {
+  padding: 3px;
+  gap: 4px;
+}
+
+body.compact-landscape .level-pill {
+  padding: 5px 11px;
+  font-size: 11px;
+}
+
+body.compact-landscape .lb-level-tabs {
+  margin-bottom: 6px;
+  padding: 3px;
+}
+
+body.compact-landscape .lb-level-tab {
+  padding: 5px 6px;
+  font-size: 11.5px;
+}
+
+@media (max-width: 520px) {
+  body:not(.force-landscape) .level-pill {
+    padding: 6px 9px;
+    font-size: 11px;
+  }
+}

@@ -13,7 +13,8 @@ window.CheeseCourier = window.CheeseCourier || {};
  */
 window.CheeseCourier.GameApp = class GameApp {
   constructor() {
-    this.level = window.CheeseCourier.LEVELS.level1;
+    this.level = this._resolveInitialLevel();
+    this.leaderboardLevelId = this.level.id;
     this.stage = document.getElementById('game-stage');
     this.canvas = document.getElementById('game-canvas');
 
@@ -28,7 +29,7 @@ window.CheeseCourier.GameApp = class GameApp {
 
     this.currentCheckpoint = {
       id: 0,
-      name: '起点 · 橱柜台面',
+      name: this.level.spawnCheckpointName || '起点 · 橱柜台面',
       x: this.level.spawn.x,
       y: this.level.spawn.y,
       z: this.level.spawn.z,
@@ -135,8 +136,12 @@ window.CheeseCourier.GameApp = class GameApp {
     this._bindTouchInputs();
 
     this.player.resetTo(this.level.spawn, false);
+    this.player.invulnTimer = 0;
+    this.player.root.visible = true;
     this._snapCameraToPlayer();
+    this.ui.syncLevelMeta(this.level);
     this.ui.showScreen('start');
+    this.audio.setTheme(this.level.theme || 'kitchen');
     this.audio.setBgmMode('title');
     this._syncHud();
 
@@ -144,6 +149,18 @@ window.CheeseCourier.GameApp = class GameApp {
 
     this.lastTime = performance.now();
     requestAnimationFrame((t) => this._loop(t));
+  }
+
+  _resolveInitialLevel() {
+    const levels = window.CheeseCourier.LEVELS || {};
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const req = params.get('level');
+      if (req && levels[req]) return levels[req];
+    } catch (_) {
+      // ignore URLSearchParams errors
+    }
+    return levels.level1;
   }
 
   _detectTouchDevice() {
@@ -381,11 +398,44 @@ window.CheeseCourier.GameApp = class GameApp {
   }
 
   _initWorld() {
-    const perfOpts = { mobile: this.isMobilePerf };
     this.audio = new window.CheeseCourier.AudioEngine();
     this.leaderboard = new window.CheeseCourier.LeaderboardService();
     this.skins = new window.CheeseCourier.SkinManager();
-    this.skins.syncFromPersonalBest(this.leaderboard.getPersonalBest(this.level.id));
+    ['level1', 'level2'].forEach((lid) => {
+      this.skins.syncFromPersonalBest(this.leaderboard.getPersonalBest(lid));
+    });
+    this._buildLevelSceneObjects();
+  }
+
+  _disposeCurrentScene() {
+    if (!this.scene) return;
+    const geometries = new Set();
+    const materials = new Set();
+    const textures = new Set();
+    this.scene.traverse((obj) => {
+      if (obj.geometry && typeof obj.geometry.dispose === 'function') {
+        geometries.add(obj.geometry);
+      }
+      const mats = Array.isArray(obj.material) ? obj.material : (obj.material ? [obj.material] : []);
+      mats.forEach((m) => {
+        if (!m) return;
+        materials.add(m);
+        ['map', 'normalMap', 'bumpMap', 'roughnessMap', 'emissiveMap'].forEach((k) => {
+          if (m[k] && typeof m[k].dispose === 'function') textures.add(m[k]);
+        });
+      });
+    });
+    while (this.scene.children.length > 0) {
+      this.scene.remove(this.scene.children[0]);
+    }
+    geometries.forEach((g) => g.dispose());
+    materials.forEach((m) => m.dispose());
+    textures.forEach((t) => t.dispose());
+    this.scene.fog = null;
+  }
+
+  _buildLevelSceneObjects() {
+    const perfOpts = { mobile: this.isMobilePerf };
     this.kitchen = new window.CheeseCourier.KitchenScene(this.scene, this.level, perfOpts);
     this.effects = new window.CheeseCourier.EffectsManager(this.scene, perfOpts);
     this.effects.initGoalStars(this.level.goal);
@@ -396,6 +446,58 @@ window.CheeseCourier.GameApp = class GameApp {
     this.wardrobe.previewMouseId = eq.mouse.id;
     this.wardrobe.previewCheeseId = eq.cheese.id;
     this._applySkinLoadout(eq.mouse, eq.cheese);
+  }
+
+  /**
+   * 实时切换关卡（支持大厅 3D 预览秒切厨房 ↔ 雷雨古堡，以及第 1 关通关直进第 2 关）
+   */
+  switchLevel(levelId, autoStart = false) {
+    const target = window.CheeseCourier.LEVELS && window.CheeseCourier.LEVELS[levelId];
+    if (!target) return;
+    const isSame = this.level && this.level.id === target.id;
+    if (isSame && !autoStart) return;
+
+    this._resetAllInputs();
+    this.audio.updateRoll(0, false);
+
+    if (!isSame) {
+      this._disposeCurrentScene();
+      this.level = target;
+      this.leaderboardLevelId = target.id;
+      this._buildLevelSceneObjects();
+    }
+
+    this.currentCheckpoint = {
+      id: 0,
+      name: this.level.spawnCheckpointName || '起点',
+      x: this.level.spawn.x,
+      y: this.level.spawn.y,
+      z: this.level.spawn.z,
+      yaw: this.level.spawn.yaw
+    };
+    this.player.resetTo(this.level.spawn, false);
+    this.camYaw = this.player.yaw || 0;
+    this.camPitch = 0.21;
+    this.camDist = this._getDefaultCamDist();
+    this.effectiveDist = this.camDist;
+    this._snapCameraToPlayer();
+
+    this.audio.setTheme(this.level.theme || 'kitchen');
+    this.ui.syncLevelMeta(this.level);
+    this.ui.syncPlayerProfile(
+      this.leaderboard.getPlayerName(),
+      this.leaderboard.getPersonalBest(this.level.id),
+      this.level
+    );
+
+    if (autoStart) {
+      this.startNewRun();
+    } else {
+      this.state = 'start';
+      this.audio.setBgmMode('title');
+      this.ui.showScreen('start');
+      this._syncHud();
+    }
   }
 
   _applySkinLoadout(mouseSkin, cheeseSkin) {
@@ -426,45 +528,71 @@ window.CheeseCourier.GameApp = class GameApp {
       onEquipSelectedSkin: () => this.equipSelectedSkin(),
       onOpenSkinsFromVictory: () => this.openSkinsFromVictory(),
       onPreviewAction: (action) => this.handlePreviewAction(action),
-      onPreviewCamera: (cmd) => this.handlePreviewCamera(cmd)
+      onPreviewCamera: (cmd) => this.handlePreviewCamera(cmd),
+      onSelectLevel: (levelId) => this.switchLevel(levelId, false),
+      onNextLevel: () => this.switchLevel('level2', true),
+      onSelectLeaderboardLevel: (levelId) => this.selectLeaderboardLevel(levelId)
     });
     this.ui.syncMute(this.audio.muted);
     this.ui.setReducedMotion(this.reducedMotion);
     this.ui.setWebglRetryHandler(() => this._retryWebglContext());
     this.ui.syncBgm(this.audio.bgmEnabled);
     this.ui.syncSkinsBadge(this.skins.hasUnseen());
+    this.ui.syncLevelMeta(this.level);
     this.ui.syncPlayerProfile(
       this.leaderboard.getPlayerName(),
-      this.leaderboard.getPersonalBest(this.level.id)
+      this.leaderboard.getPersonalBest(this.level.id),
+      this.level
     );
   }
 
   async openLeaderboard(focusNameEditor = false) {
+    this.leaderboardLevelId = this.level.id;
+    this.ui.syncLeaderboardLevelTab(this.leaderboardLevelId);
+    const lbLevel = window.CheeseCourier.LEVELS[this.leaderboardLevelId] || this.level;
     this.ui.syncPlayerProfile(
       this.leaderboard.getPlayerName(),
-      this.leaderboard.getPersonalBest(this.level.id)
+      this.leaderboard.getPersonalBest(this.leaderboardLevelId),
+      lbLevel
     );
     this.ui.openLeaderboardModal(focusNameEditor);
     await this.refreshLeaderboard();
   }
 
+  async selectLeaderboardLevel(levelId) {
+    if (!window.CheeseCourier.LEVELS[levelId]) return;
+    this.leaderboardLevelId = levelId;
+    this.ui.syncLeaderboardLevelTab(levelId);
+    const lbLevel = window.CheeseCourier.LEVELS[levelId];
+    this.ui.syncPlayerProfile(
+      this.leaderboard.getPlayerName(),
+      this.leaderboard.getPersonalBest(levelId),
+      lbLevel
+    );
+    await this.refreshLeaderboard();
+  }
+
   async refreshLeaderboard() {
+    const lid = this.leaderboardLevelId || this.level.id;
     this.ui.setLeaderboardLoading();
-    const res = await this.leaderboard.fetchLeaderboard(this.level.id, 30);
+    const res = await this.leaderboard.fetchLeaderboard(lid, 30);
     this.ui.renderLeaderboard({
       mode: res.mode,
       entries: res.entries,
       myClientId: this.leaderboard.clientId,
       error: res.error,
       rejectionKind: res.rejectionKind || this.leaderboard.lastRejectionKind,
-      httpStatus: res.httpStatus || this.leaderboard.lastHttpStatus
+      httpStatus: res.httpStatus || this.leaderboard.lastHttpStatus,
+      levelId: lid
     });
   }
 
   async savePlayerName(rawName) {
     const cleanName = this.leaderboard.setPlayerName(rawName);
-    this.ui.syncPlayerProfile(cleanName, this.leaderboard.getPersonalBest(this.level.id));
-    await this.leaderboard.syncRenamedPlayer(this.level.id);
+    const lid = this.leaderboardLevelId || this.level.id;
+    const lbLevel = window.CheeseCourier.LEVELS[lid] || this.level;
+    this.ui.syncPlayerProfile(cleanName, this.leaderboard.getPersonalBest(lid), lbLevel);
+    await this.leaderboard.syncRenamedPlayer(null);
     if (!this.ui.modalLeaderboard.classList.contains('hidden')) {
       await this.refreshLeaderboard();
     }
@@ -643,11 +771,15 @@ window.CheeseCourier.GameApp = class GameApp {
     const eq = this.skins.getEquipped();
     this._applySkinLoadout(eq.mouse, eq.cheese);
     this.player.resetTo(this.level.spawn, false);
+    this.player.invulnTimer = 0;
+    this.player.root.visible = true;
     this.state = 'start';
     this.ui.syncSkinsBadge(this.skins.hasUnseen());
+    this.ui.syncLevelMeta(this.level);
     this.ui.syncPlayerProfile(
       this.leaderboard.getPlayerName(),
-      this.leaderboard.getPersonalBest(this.level.id)
+      this.leaderboard.getPersonalBest(this.level.id),
+      this.level
     );
     this.ui.showScreen('start');
   }
@@ -1227,7 +1359,7 @@ window.CheeseCourier.GameApp = class GameApp {
     this.shownTutorials.clear();
     this.currentCheckpoint = {
       id: 0,
-      name: '起点 · 橱柜台面',
+      name: this.level.spawnCheckpointName || '起点 · 橱柜台面',
       x: this.level.spawn.x,
       y: this.level.spawn.y,
       z: this.level.spawn.z,
@@ -1249,13 +1381,19 @@ window.CheeseCourier.GameApp = class GameApp {
     this._snapCameraToPlayer();
 
     this.state = 'playing';
+    this.audio.setTheme(this.level.theme || 'kitchen');
     this.audio.setBgmDynamics({ urgent: false, boosting: false });
     this.audio.setBgmMode('playing');
     this.ui.showScreen('playing');
-    const startHint = this.isTouchMode
-      ? '左手摇杆随视角移动 · 单指滑屏 360° 转视角 · 右下键跳跃与加速'
-      : 'WASD/方向键 随视角移动 · 鼠标拖拽或 Q/E 360°转视角 · 空格跳跃';
-    this.ui.showToast('tut_start', '🧀 开始配送！', startHint, 4.6);
+    const isCastle = this.level.id === 'level2';
+    const startHint = isCastle
+      ? (this.isTouchMode
+        ? '窗外暴雨雷鸣！躲开喷口与吊灯，踩上魔法银盘飞跃断桥！'
+        : '窗外暴雨雷鸣！WASD 移动 · 收集 6 种古堡珍馐 · 踩上魔法银盘飞跃断桥！')
+      : (this.isTouchMode
+        ? '左手摇杆随视角移动 · 单指滑屏 360° 转视角 · 右下键跳跃与加速'
+        : 'WASD/方向键 随视角移动 · 鼠标拖拽或 Q/E 360°转视角 · 空格跳跃');
+    this.ui.showToast('tut_start', isCastle ? '⛈️ 闯入雷雨古堡！' : '🧀 开始配送！', startHint, 4.6);
     this._syncHud();
   }
 
@@ -1449,16 +1587,16 @@ window.CheeseCourier.GameApp = class GameApp {
         return;
       }
 
-      // 待开始大厅构图：让踩着瑞士奶酪轮的 Q 版小鼠稳稳位于画面 C 位，同时完整展示暖光深夜巨人厨房！
+      // 待开始大厅构图：让踩着瑞士奶酪轮的 Q 版小鼠稳稳位于画面黄金 C 位（上下留足空间，绝不被顶部 Logo 或底部选关条遮挡！）
       const t = this.worldTime * 0.34;
-      const angle = 0.88 + Math.sin(t) * 0.42;
-      const startDist = this.camera.aspect < 1 ? 3.2 : 2.68;
+      const angle = 0.76 + Math.sin(t) * 0.38;
+      const startDist = this.camera.aspect < 1 ? 3.25 : 2.92;
       const targetPos = this._camIdeal.set(
         p.x + Math.sin(angle) * startDist,
-        p.y + 0.96 + Math.cos(t * 0.75) * 0.1,
+        p.y + 0.92 + Math.cos(t * 0.75) * 0.08,
         p.z + Math.cos(angle) * startDist
       );
-      const targetLook = this._camLookTarget.set(p.x - 0.1, p.y + 0.44, p.z - 0.45);
+      const targetLook = this._camLookTarget.set(p.x - 0.06, p.y + 0.14, p.z - 0.35);
       const alpha = 1 - Math.exp(-7.5 * dt);
       this.camPos.lerp(targetPos, alpha);
       this.camLook.lerp(targetLook, alpha);
@@ -1584,7 +1722,14 @@ window.CheeseCourier.GameApp = class GameApp {
 
     if (this.state !== 'paused') {
       this.worldTime += dt;
-      this.kitchen.update(dt, this.worldTime, this.player.pos);
+      this.kitchen.update(dt, this.worldTime, this.player.pos, {
+        reducedMotion: this.reducedMotion,
+        onThunder: (strength) => {
+          if (this.audio && typeof this.audio.playThunder === 'function') {
+            this.audio.playThunder(strength);
+          }
+        }
+      });
       this.effects.update(dt, this.worldTime);
       this.ui.updateToast(dt);
     }
@@ -1594,7 +1739,10 @@ window.CheeseCourier.GameApp = class GameApp {
       if (this.elapsed >= this.level.timeLimit) {
         this.elapsed = this.level.timeLimit;
         this._syncHud();
-        this._triggerFail('送货超时啦！厨房天亮前得把奶酪送进洞里～', true);
+        const timeoutMsg = this.level.id === 'level2'
+          ? '送货超时啦！暴雨停歇前得把奶酪送进壁炉秘门～'
+          : '送货超时啦！厨房天亮前得把奶酪送进洞里～';
+        this._triggerFail(timeoutMsg, true);
       } else {
         const pRes = this.player.update(dt, this.input, this.camYaw, this.audio, this.effects, this.worldTime);
         this.ui.setBoostEffect(this.player.isBoosting);
@@ -1606,6 +1754,9 @@ window.CheeseCourier.GameApp = class GameApp {
         const oRes = this.obstacles.update(dt, this.worldTime, this.player, this.effects, this.audio, false);
         if (oRes.crumbCollected) {
           this.crumbsCollected++;
+          if (oRes.royalFoodCollected) {
+            this.ui.showToast(`royal_${this.crumbsCollected}`, '👑 拾取皇冠布丁！', '冲刺能量 +25%，继续疾驰！', 1.8);
+          }
         }
         if (oRes.checkpointReached) {
           const cp = oRes.checkpointReached;
@@ -1672,7 +1823,9 @@ window.CheeseCourier.GameApp = class GameApp {
           currentIntegrity: this.player.integrity,
           totalHits: this.totalHitsTaken,
           maxIntegrity: this.player.maxIntegrity,
-          rules: this.level.starThresholds
+          rules: this.level.starThresholds,
+          collectibleLabel: this.level.collectibleLabel || '面包屑',
+          hasNextLevel: this.level.id === 'level1' && !!(window.CheeseCourier.LEVELS && window.CheeseCourier.LEVELS.level2)
         });
         this._submitVictoryScore({
           stars,
@@ -1683,6 +1836,7 @@ window.CheeseCourier.GameApp = class GameApp {
         });
       }
     } else if (this.state === 'start') {
+      this.player.invulnTimer = 0;
       if (this.ui && this.ui.isSkinsOpen()) {
         this.player.updateWardrobePreview(dt, this.worldTime, this.wardrobe, this.audio, this.effects);
         this.audio.setBgmDynamics({ urgent: false, boosting: this.wardrobe.mode === 'boost' });
@@ -1738,7 +1892,8 @@ window.CheeseCourier.GameApp = class GameApp {
     });
     this.ui.syncPlayerProfile(
       this.leaderboard.getPlayerName(),
-      this.leaderboard.getPersonalBest(this.level.id)
+      this.leaderboard.getPersonalBest(this.level.id),
+      this.level
     );
 
     if (res.mode === 'online' && res.synced) {

@@ -38,6 +38,7 @@ window.CheeseCourier.Player = class Player {
     this.integrity = this.maxIntegrity;
     this.invulnTimer = 0;
     this.trapBoingTimer = 0;
+    this.launchAirTimer = 0;
 
     // 动画状态
     this.wheelSpinX = 0;
@@ -199,11 +200,13 @@ window.CheeseCourier.Player = class Player {
     this.grounded = true;
     this.coyoteTimer = 0.14;
     this.jumpBufferTimer = 0;
+    this.currentSurface = null;
     this.boostEnergy = 100;
     this.isBoosting = false;
     this.boostCooldown = 0;
     this.invulnTimer = 0.6;
     this.trapBoingTimer = 0;
+    this.launchAirTimer = 0;
     this.wheelSpinX = 0;
     this.stepPhase = 0;
     this.steerLean = 0;
@@ -236,7 +239,7 @@ window.CheeseCourier.Player = class Player {
 
       let sy = null;
       let slopeZ = 0;
-      if (s.kind === 'flat') {
+      if (s.kind === 'flat' || s.kind === 'movingFlat') {
         if (z >= s.zMin - 0.14 && z <= s.zMax + 0.14) {
           sy = s.y;
           slopeZ = 0;
@@ -270,8 +273,9 @@ window.CheeseCourier.Player = class Player {
     // 1. 优先查找玩家水平投影所覆盖的所有地形（重叠区如桌布底端+地板取更低的安全阈值，绝不误杀！）
     for (let i = 0; i < this.level.surfaces.length; i++) {
       const s = this.level.surfaces[i];
-      const zLo = s.kind === 'flat' ? s.zMin : Math.min(s.zStart, s.zEnd);
-      const zHi = s.kind === 'flat' ? s.zMax : Math.max(s.zStart, s.zEnd);
+      const isFlat = s.kind === 'flat' || s.kind === 'movingFlat';
+      const zLo = isFlat ? s.zMin : Math.min(s.zStart, s.zEnd);
+      const zHi = isFlat ? s.zMax : Math.max(s.zStart, s.zEnd);
       if (x >= s.xMin - 0.25 && x <= s.xMax + 0.25 && z >= zLo - 0.25 && z <= zHi + 0.25) {
         if (matchedSafeFallY === null || s.fallBelowY < matchedSafeFallY) {
           matchedSafeFallY = s.fallBelowY;
@@ -288,8 +292,9 @@ window.CheeseCourier.Player = class Player {
     let nearestDistSq = Infinity;
     for (let i = 0; i < this.level.surfaces.length; i++) {
       const s = this.level.surfaces[i];
-      const zLo = s.kind === 'flat' ? s.zMin : Math.min(s.zStart, s.zEnd);
-      const zHi = s.kind === 'flat' ? s.zMax : Math.max(s.zStart, s.zEnd);
+      const isFlat = s.kind === 'flat' || s.kind === 'movingFlat';
+      const zLo = isFlat ? s.zMin : Math.min(s.zStart, s.zEnd);
+      const zHi = isFlat ? s.zMax : Math.max(s.zStart, s.zEnd);
       const cx = Math.max(s.xMin, Math.min(s.xMax, x));
       const cz = Math.max(zLo, Math.min(zHi, z));
       const dSq = (x - cx) * (x - cx) + (z - cz) * (z - cz);
@@ -376,6 +381,28 @@ window.CheeseCourier.Player = class Player {
   }
 
   /**
+   * 踩上魔法弹跳银盘：按预设精确抛物线弹射并开启滞空速度保护（松键也不会被空中低速上限砍掉水平速度）
+   */
+  applyBounceLaunch(vx, vy, vz, airLockTime, effects, audio) {
+    this.vel.x = vx;
+    this.vel.y = vy;
+    this.vel.z = vz;
+    this.grounded = false;
+    this.currentSurface = null;
+    this.coyoteTimer = 0;
+    this.jumpBufferTimer = 0;
+    this.launchAirTimer = Math.max(0.4, airLockTime || 1.0);
+    this.squashScale.set(0.8, 1.32, 0.8);
+    this.earSpringVel = 9.0;
+    if (audio && typeof audio.playBounce === 'function') audio.playBounce();
+    else if (audio) audio.playJump();
+    if (effects) {
+      effects.spawnLandingDust(this.pos.x, this.pos.y - this.wheelRadius, this.pos.z, 10);
+      effects.spawnBreadcrumbBurst(this.pos.x, this.pos.y, this.pos.z);
+    }
+  }
+
+  /**
    * 相机相对 360° 移动与物理更新
    * @param {number} camYaw 当前摄像机水平旋转角
    */
@@ -384,6 +411,20 @@ window.CheeseCourier.Player = class Player {
     if (this.trapBoingTimer > 0) this.trapBoingTimer = Math.max(0, this.trapBoingTimer - dt);
     if (this.jumpBufferTimer > 0) this.jumpBufferTimer = Math.max(0, this.jumpBufferTimer - dt);
     if (this.boostCooldown > 0) this.boostCooldown = Math.max(0, this.boostCooldown - dt);
+    if (this.launchAirTimer > 0) this.launchAirTimer = Math.max(0, this.launchAirTimer - dt);
+
+    // 0. 站在悬空移动石桥上时平稳跟随平台位移（先校验仍处于该桥面边界内，杜绝复活/离开后被瞬移）
+    if (this.grounded && this.currentSurface && this.currentSurface.kind === 'movingFlat') {
+      const ms = this.currentSurface;
+      const inBounds =
+        this.pos.x >= ms.xMin - 0.35 &&
+        this.pos.x <= ms.xMax + 0.35 &&
+        this.pos.z >= ms.zMin - 0.35 &&
+        this.pos.z <= ms.zMax + 0.35;
+      if (inBounds && ms.frameDx) {
+        this.pos.x += ms.frameDx;
+      }
+    }
 
     // 1. 计算相对当前摄像机水平朝向的目标移动方向（兼容键盘与虚拟摇杆模拟量）
     const keyFwd = (input.forward ? 1 : 0) - (input.backward ? 1 : 0);
@@ -466,9 +507,10 @@ window.CheeseCourier.Player = class Player {
       }
     }
 
-    // 限速
+    // 限速（弹跳盘滞空保护期内不砍水平弹射速度，允许玩家松键稳稳飞越断桥并微调落点）
     const curSpd = Math.hypot(this.vel.x, this.vel.z);
-    const cap = maxSpeed + slopeBonus;
+    const baseCap = maxSpeed + slopeBonus;
+    const cap = (!this.grounded && this.launchAirTimer > 0) ? Math.max(baseCap, 11.5) : baseCap;
     if (curSpd > cap) {
       this.vel.x = (this.vel.x / curSpd) * cap;
       this.vel.z = (this.vel.z / curSpd) * cap;
@@ -522,6 +564,7 @@ window.CheeseCourier.Player = class Player {
       this.pos.y = hit.y + this.wheelRadius;
       this.vel.y = 0;
       this.grounded = true;
+      this.launchAirTimer = 0;
       this.currentSurface = hit.surface;
 
       if (!wasGrounded && impactVy > 2.2) {

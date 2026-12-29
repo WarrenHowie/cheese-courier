@@ -24,7 +24,8 @@ window.CheeseCourier.BgmPlayer = class BgmPlayer {
 
     this.enabled = true;
     this.mode = 'silent'; // 'silent' | 'title' | 'playing' | 'paused'
-    this.activeTrack = 'title'; // 当前播放曲目：'title' | 'playing'
+    this.theme = 'kitchen'; // 'kitchen' | 'castle'
+    this.activeTrack = 'title'; // 当前播放曲目：'title' | 'playing' | 'castle_title' | 'castle_playing'
     this.suspended = false;
 
     this.isUrgent = false;
@@ -98,6 +99,43 @@ window.CheeseCourier.BgmPlayer = class BgmPlayer {
           { bass: [53, 57, 60, 57], chord: [60, 65, 69], mel: [69, null, 72, 74, 77, null, 72, null] }, // F6
           { bass: [55, 52, 48, 52], chord: [64, 67, 70], mel: [74, 72, 70, 67, 69, null, 70, null] }  // C7 turnaround
         ]
+      },
+
+      // 曲目 3：第 2 关大厅「幽暗古堡孤寂八音盒」（D 和声小调 64 BPM 极简留白，安静带点诡谲寒意）
+      castle_title: {
+        bpm: 64,
+        stepsPerBar: 6,
+        swing: 0,
+        style: 'castle_eerie',
+        bars: [
+          { drone: [38, 45], mel: [74, null, null, 77, null, 76] },       // Dm 空灵孤音
+          { drone: [38, 45], mel: [73, null, null, null, 69, null] },     // 导音 C# 诡谲留白
+          { drone: [34, 41], mel: [70, null, null, 74, null, 73] },       // Bb - C# 增二度悬疑
+          { drone: [33, 40], mel: [69, null, null, null, null, null] },   // A 深沉静默呼吸
+          { drone: [38, 45], mel: [81, null, null, 77, null, 76] },       // 高音八音盒幽响
+          { drone: [39, 46], mel: [75, null, null, 74, null, null] },     // Eb 弗里吉亚寒意
+          { drone: [33, 40], mel: [73, null, 70, 69, null, null] },       // 下行叹息
+          { drone: [38, 45], mel: [74, null, null, null, null, null] }    // 归于空旷幽暗
+        ]
+      },
+
+      // 曲目 4：第 2 关游玩「雨夜古堡潜行回廊」（D 小调 74 BPM，安静诡谲、无吵闹鼓点、带幽冷回声）
+      castle_playing: {
+        bpm: 74,
+        urgentBpm: 86,
+        stepsPerBar: 8,
+        swing: 0,
+        style: 'castle_eerie_run',
+        bars: [
+          { drone: [38, 45], bass: 50, mel: [74, null, null, 77, null, 76, null, null], tick: true },
+          { drone: [38, 45], bass: 49, mel: [73, null, 74, null, 69, null, null, null], tick: false },
+          { drone: [34, 41], bass: 46, mel: [70, null, null, 74, null, 73, null, 70], tick: true },
+          { drone: [33, 40], bass: 45, mel: [69, null, null, null, 64, null, null, null], tick: false },
+          { drone: [38, 45], bass: 50, mel: [81, null, null, 77, null, 76, null, 74], tick: true },
+          { drone: [39, 46], bass: 51, mel: [75, null, null, 74, null, 70, null, null], tick: false },
+          { drone: [31, 38], bass: 43, mel: [67, null, 70, null, 73, null, 74, null], tick: true },
+          { drone: [33, 40], bass: 45, mel: [73, null, null, 69, null, null, null, null], tick: false }
+        ]
       }
     };
   }
@@ -150,14 +188,35 @@ window.CheeseCourier.BgmPlayer = class BgmPlayer {
     this._syncScheduler();
   }
 
+  _resolveTrackKey(mode) {
+    if (this.theme === 'castle') {
+      return mode === 'playing' ? 'castle_playing' : 'castle_title';
+    }
+    return mode === 'playing' ? 'playing' : 'title';
+  }
+
+  setTheme(theme) {
+    const nextTheme = theme === 'castle' ? 'castle' : 'kitchen';
+    if (nextTheme === this.theme) return;
+    this.theme = nextTheme;
+    if (this.mode === 'title' || this.mode === 'playing') {
+      this.activeTrack = this._resolveTrackKey(this.mode);
+      this.stepIndex = 0;
+      if (this.ac) {
+        this.nextStepTime = this.ac.currentTime + 0.07;
+      }
+    }
+  }
+
   setMode(mode) {
     const valid = mode === 'title' || mode === 'playing' || mode === 'paused' ? mode : 'silent';
     const prevMode = this.mode;
     this.mode = valid;
 
     if (valid === 'title' || valid === 'playing') {
-      const switchingTrack = this.activeTrack !== valid || prevMode === 'silent';
-      this.activeTrack = valid;
+      const targetTrack = this._resolveTrackKey(valid);
+      const switchingTrack = this.activeTrack !== targetTrack || prevMode === 'silent';
+      this.activeTrack = targetTrack;
       if (switchingTrack) {
         this.stepIndex = 0;
         if (this.ac) {
@@ -216,15 +275,18 @@ window.CheeseCourier.BgmPlayer = class BgmPlayer {
     let targetCutoff = 2600;
 
     if (!this.suspended) {
+      const isCastle = this.theme === 'castle';
       if (this.mode === 'title') {
-        targetGain = 0.34;
-        targetCutoff = 2250;
+        targetGain = isCastle ? 0.25 : 0.34;
+        targetCutoff = isCastle ? 1850 : 2250;
       } else if (this.mode === 'playing') {
-        targetGain = this.isBoosting ? 0.41 : 0.36;
-        targetCutoff = this.isBoosting ? 3400 : (this.isUrgent ? 3050 : 2750);
+        targetGain = isCastle ? (this.isBoosting ? 0.3 : 0.27) : (this.isBoosting ? 0.41 : 0.36);
+        targetCutoff = isCastle
+          ? (this.isBoosting ? 2450 : 1950)
+          : (this.isBoosting ? 3400 : (this.isUrgent ? 3050 : 2750));
       } else if (this.mode === 'paused') {
-        targetGain = 0.14;
-        targetCutoff = 460;
+        targetGain = 0.12;
+        targetCutoff = 420;
       }
     }
 
@@ -271,7 +333,8 @@ window.CheeseCourier.BgmPlayer = class BgmPlayer {
   }
 
   _getCurrentStepDuration(track) {
-    const bpm = (this.activeTrack === 'playing' && this.isUrgent && track.urgentBpm)
+    const isPlayingTrack = this.activeTrack === 'playing' || this.activeTrack === 'castle_playing';
+    const bpm = (isPlayingTrack && this.isUrgent && track.urgentBpm)
       ? track.urgentBpm
       : track.bpm;
     // 每步为一个八分音符（0.5 拍）
@@ -318,8 +381,41 @@ window.CheeseCourier.BgmPlayer = class BgmPlayer {
     const bar = track.bars[barIndex];
     if (!bar) return;
 
+    // ===== 第 2 关：安静阴森的幽灵古堡配乐（零吵闹鼓点，大量留白 + 失谐八音盒回声 + 幽冷长音弦乐） =====
+    if (this.activeTrack === 'castle_title' || this.activeTrack === 'castle_playing') {
+      const isRun = this.activeTrack === 'castle_playing';
+      const barDur = stepDur * track.stepsPerBar;
+
+      // 每小节起拍铺一层极低沉缓慢呼吸的幽冷弦乐暗涌（Dark Drone）
+      if (inBar === 0 && bar.drone) {
+        this._playEerieDrone(bar.drone, time, barDur * 0.98, isRun ? 0.055 : 0.048);
+      }
+
+      // 游玩时每小节第 1/5 拍极轻拨一声深沉低音大提琴，维持缓慢诡谲步频
+      if (isRun && (inBar === 0 || inBar === 4) && bar.bass) {
+        const bMidi = inBar === 0 ? bar.bass : bar.bass - 5;
+        this._playEerieSubPluck(bMidi, time, stepDur * 2.6, inBar === 0 ? 0.11 : 0.065);
+      }
+
+      // 远处古堡老摆钟极轻的滴答回声（安静悬疑感）
+      if (isRun && bar.tick && (inBar === 2 || inBar === 6)) {
+        this._playClockTick(time, inBar === 2 ? 0.026 : 0.018);
+      }
+
+      // 幽冷孤寂的微失谐八音盒单音主旋律 + 空旷石厅延迟回声
+      const melMidi = bar.mel[inBar];
+      if (melMidi !== null && melMidi !== undefined) {
+        const dur = stepDur * (isRun ? 2.4 : 2.9);
+        const peak = isRun ? 0.115 : 0.105;
+        this._playEerieMusicBox(melMidi, time, dur, peak);
+        // 0.34s 后轻柔石厅回声，拉满空旷阴森感！
+        this._playEerieMusicBox(melMidi, time + 0.34, dur * 0.72, peak * 0.32);
+      }
+      return;
+    }
+
     if (this.activeTrack === 'title') {
-      // ===== 大厅法式圆舞曲（3/4 拍：inBar 0,1 = 第1拍; 2,3 = 第2拍; 4,5 = 第3拍） =====
+      // ===== 第 1 关大厅法式圆舞曲（3/4 拍） =====
       if (inBar === 0) {
         this._playPizzBass(bar.bass, time, stepDur * 1.9, 0.24);
       } else if (inBar === 2 || inBar === 4) {
@@ -328,7 +424,6 @@ window.CheeseCourier.BgmPlayer = class BgmPlayer {
 
       const melMidi = bar.mel[inBar];
       if (melMidi !== null && melMidi !== undefined) {
-        // 如果下一步休止，自动延音一拍让旋律歌唱更连贯
         const nextRest = bar.mel[(inBar + 1) % track.stepsPerBar] === null;
         const dur = nextRest ? stepDur * 1.85 : stepDur * 0.92;
         this._playAccordionLead(melMidi, time, dur, 0.145);
@@ -336,8 +431,7 @@ window.CheeseCourier.BgmPlayer = class BgmPlayer {
       return;
     }
 
-    // ===== 游玩轻爵士小跑（4/4 拍：inBar 0..7） =====
-    // 1. 漫步拨弦低音（每拍一次：inBar 0, 2, 4, 6）
+    // ===== 第 1 关游玩轻爵士小跑（4/4 拍） =====
     if (inBar % 2 === 0) {
       const beatIdx = inBar >> 1;
       const bassMidi = bar.bass[beatIdx];
@@ -346,13 +440,11 @@ window.CheeseCourier.BgmPlayer = class BgmPlayer {
       }
     }
 
-    // 2. 反拍切分柔和吉他/电钢和弦伴奏（第 2 拍、第 3 拍半、第 4 拍）
     if (inBar === 2 || inBar === 5 || inBar === 6) {
       const vol = inBar === 5 ? 0.055 : 0.078;
       this._playWarmChord(bar.chord, time, stepDur * 0.95, vol);
     }
 
-    // 3. 俏皮马林巴主旋律
     const melMidi = bar.mel[inBar];
     if (melMidi !== null && melMidi !== undefined) {
       const nextRest = inBar < 7 && bar.mel[inBar + 1] === null;
@@ -360,7 +452,6 @@ window.CheeseCourier.BgmPlayer = class BgmPlayer {
       this._playMarimbaLead(melMidi, time, dur, 0.175);
     }
 
-    // 4. 轻盈爵士刷子鼓组
     if (inBar === 0 || inBar === 4) {
       this._playSoftKick(time, inBar === 0 ? 0.19 : 0.14);
     }
@@ -369,6 +460,117 @@ window.CheeseCourier.BgmPlayer = class BgmPlayer {
     } else if (inBar === 3 || inBar === 7) {
       this._playBrush(time, 0.042, 4200);
     }
+  }
+
+  /**
+   * 幽暗古堡微失谐八音盒 / 钢片琴（清冷、孤寂、带一丝诡谲寒意）
+   */
+  _playEerieMusicBox(midi, time, dur, peak) {
+    const ac = this.ac;
+    const freq = this._midiToFreq(midi);
+
+    const osc1 = ac.createOscillator();
+    const osc2 = ac.createOscillator();
+    const shimmer = ac.createOscillator();
+    const g = ac.createGain();
+    const sg = ac.createGain();
+
+    osc1.type = 'sine';
+    osc2.type = 'triangle';
+    shimmer.type = 'sine';
+    osc1.frequency.setValueAtTime(freq, time);
+    // +7 cents 轻微旧八音盒失谐拍频，瞬间产生毛骨悚然的古旧感
+    osc2.frequency.setValueAtTime(freq * 1.0041, time);
+    // 2.75 倍非整数玻璃金属泛音（极短），呈现冰冷金属八音盒敲击质感
+    shimmer.frequency.setValueAtTime(freq * 2.76, time);
+
+    g.gain.setValueAtTime(0.0001, time);
+    g.gain.linearRampToValueAtTime(peak, time + 0.009);
+    g.gain.exponentialRampToValueAtTime(0.0001, time + Math.max(0.45, dur));
+
+    sg.gain.setValueAtTime(0.0001, time);
+    sg.gain.linearRampToValueAtTime(peak * 0.16, time + 0.005);
+    sg.gain.exponentialRampToValueAtTime(0.0001, time + 0.14);
+
+    osc1.connect(g);
+    osc2.connect(g);
+    shimmer.connect(sg);
+    sg.connect(g);
+    g.connect(this.bgmBus);
+
+    osc1.start(time);
+    osc2.start(time);
+    shimmer.start(time);
+    osc1.stop(time + Math.max(0.5, dur + 0.06));
+    osc2.stop(time + Math.max(0.5, dur + 0.06));
+    shimmer.stop(time + 0.16);
+  }
+
+  /**
+   * 极安静深沉的幽冷低音弦乐暗涌（缓慢起落，烘托恐怖古堡静谧压迫感）
+   */
+  _playEerieDrone(midis, time, dur, peak) {
+    const ac = this.ac;
+    const lp = ac.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(340, time);
+    lp.Q.value = 0.8;
+
+    const g = ac.createGain();
+    g.gain.setValueAtTime(0.0001, time);
+    g.gain.linearRampToValueAtTime(peak, time + dur * 0.35);
+    g.gain.linearRampToValueAtTime(peak * 0.72, time + dur * 0.75);
+    g.gain.exponentialRampToValueAtTime(0.0001, time + dur + 0.18);
+
+    lp.connect(g);
+    g.connect(this.bgmBus);
+
+    for (let i = 0; i < midis.length; i++) {
+      const osc = ac.createOscillator();
+      osc.type = i === 0 ? 'sawtooth' : 'triangle';
+      const f = this._midiToFreq(midis[i]);
+      osc.frequency.setValueAtTime(f * (i === 0 ? 1 : 1.003), time);
+      osc.connect(lp);
+      osc.start(time);
+      osc.stop(time + dur + 0.22);
+    }
+  }
+
+  /**
+   * 缓慢深沉的低音大提琴幽暗拨弦
+   */
+  _playEerieSubPluck(midi, time, dur, peak) {
+    const ac = this.ac;
+    const osc = ac.createOscillator();
+    const g = ac.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(this._midiToFreq(midi), time);
+    g.gain.setValueAtTime(0.0001, time);
+    g.gain.linearRampToValueAtTime(peak, time + 0.04);
+    g.gain.exponentialRampToValueAtTime(0.0001, time + Math.min(1.1, dur));
+    osc.connect(g);
+    g.connect(this.bgmBus);
+    osc.start(time);
+    osc.stop(time + Math.min(1.15, dur + 0.05));
+  }
+
+  /**
+   * 远处空旷古堡老座钟极轻滴答声
+   */
+  _playClockTick(time, peak) {
+    const ac = this.ac;
+    const osc = ac.createOscillator();
+    const g = ac.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(980, time);
+    osc.frequency.exponentialRampToValueAtTime(420, time + 0.028);
+    g.gain.setValueAtTime(0.0001, time);
+    g.gain.linearRampToValueAtTime(peak, time + 0.003);
+    g.gain.exponentialRampToValueAtTime(0.0001, time + 0.036);
+    osc.connect(g);
+    g.connect(this.bgmBus);
+    osc.start(time);
+    osc.stop(time + 0.042);
   }
 
   /**

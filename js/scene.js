@@ -38,7 +38,11 @@ window.CheeseCourier.KitchenScene = class KitchenScene {
    * 新增关卡主题时在此追加分支，保持各主题的构建顺序与调用集合完全独立。
    */
   _buildTheme(theme) {
-    switch (theme) {
+    this.theme = theme || 'kitchen';
+    switch (this.theme) {
+      case 'castle':
+        window.CheeseCourier.CastleSceneBuilder.build.call(this);
+        break;
       case 'kitchen':
       default:
         this._buildTextures();
@@ -547,36 +551,64 @@ window.CheeseCourier.KitchenScene = class KitchenScene {
     });
   }
 
-  update(dt, time, playerPos = null) {
-    if (this.clockHands) {
-      const now = new Date();
-      const sec = now.getSeconds() + now.getMilliseconds() / 1000;
-      const min = now.getMinutes() + sec / 60;
-      const hr = (now.getHours() % 12) + min / 60;
-      this.clockHands.secHand.rotation.z = -(sec / 60) * Math.PI * 2;
-      this.clockHands.minHand.rotation.z = -(min / 60) * Math.PI * 2;
-      this.clockHands.hourHand.rotation.z = -(hr / 12) * Math.PI * 2;
-    }
+  _buildCastleTextures() {
+    return window.CheeseCourier.CastleSceneBuilder._buildCastleTextures.apply(this, arguments);
+  }
 
-    for (let i = 0; i < this.hangingUtensils.length; i++) {
-      const u = this.hangingUtensils[i];
-      u.pivot.rotation.z = Math.sin(time * 1.1 + u.phase) * 0.05;
-    }
+  _buildCastleLighting() {
+    return window.CheeseCourier.CastleSceneBuilder._buildCastleLighting.apply(this, arguments);
+  }
 
-    for (let i = 0; i < this.windowStars.length; i++) {
-      const s = this.windowStars[i];
-      const sc = 0.6 + 0.55 * Math.abs(Math.sin(time * 2.2 + s.phase));
-      s.mesh.scale.setScalar(sc);
-    }
+  _buildCastleShell() {
+    return window.CheeseCourier.CastleSceneBuilder._buildCastleShell.apply(this, arguments);
+  }
 
-    if (this.sinkDrop) {
-      const cycle = (time * 0.65) % 1;
-      this.sinkDrop.position.y = 1.48 - cycle * cycle * 1.35;
-      this.sinkDrop.scale.setScalar(cycle < 0.85 ? 1 : 0.2);
-    }
+  _buildCastleSurfaces() {
+    return window.CheeseCourier.CastleSceneBuilder._buildCastleSurfaces.apply(this, arguments);
+  }
 
-    if (this.goalLight) {
-      this.goalLight.intensity = 26 + Math.sin(time * 3.4) * 5.0;
+  _buildCastleProps() {
+    return window.CheeseCourier.CastleSceneBuilder._buildCastleProps.apply(this, arguments);
+  }
+
+  _buildCastleGoalHearth() {
+    return window.CheeseCourier.CastleSceneBuilder._buildCastleGoalHearth.apply(this, arguments);
+  }
+
+  update(dt, time, playerPos = null, opts = {}) {
+    if (this.theme === 'castle') {
+      window.CheeseCourier.CastleSceneBuilder.update.call(this, dt, time, playerPos, opts);
+    } else {
+      if (this.clockHands) {
+        const now = new Date();
+        const sec = now.getSeconds() + now.getMilliseconds() / 1000;
+        const min = now.getMinutes() + sec / 60;
+        const hr = (now.getHours() % 12) + min / 60;
+        this.clockHands.secHand.rotation.z = -(sec / 60) * Math.PI * 2;
+        this.clockHands.minHand.rotation.z = -(min / 60) * Math.PI * 2;
+        this.clockHands.hourHand.rotation.z = -(hr / 12) * Math.PI * 2;
+      }
+
+      for (let i = 0; i < this.hangingUtensils.length; i++) {
+        const u = this.hangingUtensils[i];
+        u.pivot.rotation.z = Math.sin(time * 1.1 + u.phase) * 0.05;
+      }
+
+      for (let i = 0; i < this.windowStars.length; i++) {
+        const s = this.windowStars[i];
+        const sc = 0.6 + 0.55 * Math.abs(Math.sin(time * 2.2 + s.phase));
+        s.mesh.scale.setScalar(sc);
+      }
+
+      if (this.sinkDrop) {
+        const cycle = (time * 0.65) % 1;
+        this.sinkDrop.position.y = 1.48 - cycle * cycle * 1.35;
+        this.sinkDrop.scale.setScalar(cycle < 0.85 ? 1 : 0.2);
+      }
+
+      if (this.goalLight) {
+        this.goalLight.intensity = 26 + Math.sin(time * 3.4) * 5.0;
+      }
     }
 
     // 移动端动态跟随暖灯 + 紧跟玩家的 512 阴影相机（阴影更清晰且大幅裁剪远处 Draw Call）

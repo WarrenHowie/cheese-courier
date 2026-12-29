@@ -30,7 +30,12 @@ window.CheeseCourier.SCORE_BOUNDS = {
   hitsMax: 99,
   starsMin: 1,
   starsMax: 3,
-  nameMax: 12
+  nameMax: 12,
+  allowedLevels: ['level1', 'level2'],
+  perLevel: {
+    level1: { elapsedMsMin: 12000, elapsedMsMax: 120000, crumbsMax: 24 },
+    level2: { elapsedMsMin: 15000, elapsedMsMax: 135000, crumbsMax: 24 }
+  }
 };
 
 window.CheeseCourier.LeaderboardService = class LeaderboardService {
@@ -65,15 +70,24 @@ window.CheeseCourier.LeaderboardService = class LeaderboardService {
   _validateServerBounds(record) {
     const b = window.CheeseCourier.SCORE_BOUNDS;
     const issues = [];
-    if (!Number.isFinite(record.elapsed_ms) || record.elapsed_ms < b.elapsedMsMin || record.elapsed_ms > b.elapsedMsMax) {
+    const allowed = b.allowedLevels || ['level1'];
+    if (!allowed.includes(record.level_id)) {
+      issues.push(`未知关卡 ${record.level_id}`);
+    }
+    const lb = (b.perLevel && b.perLevel[record.level_id]) || b;
+    const minMs = lb.elapsedMsMin || b.elapsedMsMin;
+    const maxMs = lb.elapsedMsMax || b.elapsedMsMax;
+    const maxCrumbs = lb.crumbsMax || b.crumbsMax;
+
+    if (!Number.isFinite(record.elapsed_ms) || record.elapsed_ms < minMs || record.elapsed_ms > maxMs) {
       const sec = (Number(record.elapsed_ms || 0) / 1000).toFixed(1);
-      issues.push(`用时 ${sec}s 超出允许范围（${b.elapsedMsMin / 1000}~${b.elapsedMsMax / 1000}s）`);
+      issues.push(`用时 ${sec}s 超出允许范围（${minMs / 1000}~${maxMs / 1000}s）`);
     }
     if (!Number.isFinite(record.stars) || record.stars < b.starsMin || record.stars > b.starsMax) {
       issues.push('星级超出范围');
     }
-    if (!Number.isFinite(record.crumbs) || record.crumbs < b.crumbsMin || record.crumbs > b.crumbsMax) {
-      issues.push('面包屑数量超出范围');
+    if (!Number.isFinite(record.crumbs) || record.crumbs < b.crumbsMin || record.crumbs > maxCrumbs) {
+      issues.push('收集数量超出范围');
     }
     if (!Number.isFinite(record.effective_integrity) || record.effective_integrity < b.integrityMin || record.effective_integrity > b.integrityMax) {
       issues.push('奶酪完整度超出范围');
@@ -170,12 +184,15 @@ window.CheeseCourier.LeaderboardService = class LeaderboardService {
     this.playerName = name;
     try {
       localStorage.setItem(this.storageKeys.playerName, name);
-      // 同步更新本地榜单与个人最佳里的展示昵称
-      const pb = this.getPersonalBest('level1');
-      if (pb) {
-        pb.player_name = name;
-        this._savePersonalBest('level1', pb);
-      }
+      // 同步更新所有关卡的本地榜单与个人最佳里的展示昵称
+      const levels = window.CheeseCourier.SCORE_BOUNDS.allowedLevels || ['level1'];
+      levels.forEach((lvlId) => {
+        const pb = this.getPersonalBest(lvlId);
+        if (pb) {
+          pb.player_name = name;
+          this._savePersonalBest(lvlId, pb);
+        }
+      });
       const locals = this._loadLocalScores();
       let changed = false;
       for (let i = 0; i < locals.length; i++) {
@@ -461,19 +478,27 @@ window.CheeseCourier.LeaderboardService = class LeaderboardService {
   /**
    * 仅同步改名到云端（如果该玩家已有上榜成绩）
    */
-  async syncRenamedPlayer(levelId = 'level1') {
+  async syncRenamedPlayer(levelId = null) {
     if (!this.isOnlineEnabled()) return false;
-    const pb = this.getPersonalBest(levelId);
-    if (!pb) return false;
-    const res = await this.submitScore({
-      levelId,
-      stars: pb.stars,
-      elapsed: pb.elapsed_ms / 1000,
-      crumbs: pb.crumbs,
-      integrity: pb.effective_integrity,
-      totalHits: pb.total_hits || 0,
-      isTouch: pb.device_type === 'mobile'
-    });
-    return !!res.synced;
+    const targets = levelId
+      ? [levelId]
+      : (window.CheeseCourier.SCORE_BOUNDS.allowedLevels || ['level1']);
+    let anySynced = false;
+    for (let i = 0; i < targets.length; i++) {
+      const lid = targets[i];
+      const pb = this.getPersonalBest(lid);
+      if (!pb) continue;
+      const res = await this.submitScore({
+        levelId: lid,
+        stars: pb.stars,
+        elapsed: pb.elapsed_ms / 1000,
+        crumbs: pb.crumbs,
+        integrity: pb.effective_integrity,
+        totalHits: pb.total_hits || 0,
+        isTouch: pb.device_type === 'mobile'
+      });
+      if (res.synced) anySynced = true;
+    }
+    return anySynced;
   }
 };

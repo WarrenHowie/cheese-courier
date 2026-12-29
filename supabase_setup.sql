@@ -6,18 +6,22 @@
 
 create table if not exists public.leaderboard_scores (
   id bigint generated always as identity primary key,
-  level_id text not null default 'level1' check (level_id in ('level1')),
+  level_id text not null default 'level1' check (level_id in ('level1', 'level2')),
   client_id text not null check (char_length(client_id) between 8 and 48),
   player_name text not null check (char_length(player_name) between 1 and 12),
   stars smallint not null check (stars between 1 and 3),
-  elapsed_ms integer not null check (elapsed_ms between 12000 and 120000),
+  elapsed_ms integer not null,
   crumbs smallint not null check (crumbs between 0 and 24),
   effective_integrity smallint not null check (effective_integrity between 0 and 3),
   total_hits smallint not null default 0 check (total_hits between 0 and 99),
   device_type text not null default 'mobile' check (device_type in ('mobile', 'desktop')),
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
-  constraint leaderboard_scores_level_client_unique unique (level_id, client_id)
+  constraint leaderboard_scores_level_client_unique unique (level_id, client_id),
+  constraint leaderboard_scores_elapsed_ms_check check (
+    (level_id = 'level1' and elapsed_ms between 12000 and 120000)
+    or (level_id = 'level2' and elapsed_ms between 15000 and 135000)
+  )
 );
 
 create index if not exists idx_leaderboard_rank
@@ -58,6 +62,8 @@ declare
   v_client_id text;
   v_name text;
   v_device text;
+  v_min_ms integer;
+  v_max_ms integer;
   v_existing public.leaderboard_scores%rowtype;
   v_better boolean := false;
   v_rank bigint;
@@ -67,7 +73,13 @@ begin
     raise exception 'invalid client_id';
   end if;
 
-  if p_level_id not in ('level1') then
+  if p_level_id = 'level1' then
+    v_min_ms := 12000;
+    v_max_ms := 120000;
+  elsif p_level_id = 'level2' then
+    v_min_ms := 15000;
+    v_max_ms := 135000;
+  else
     raise exception 'invalid level_id';
   end if;
 
@@ -81,7 +93,7 @@ begin
   if p_stars is null or p_stars < 1 or p_stars > 3 then
     raise exception 'invalid stars';
   end if;
-  if p_elapsed_ms is null or p_elapsed_ms < 12000 or p_elapsed_ms > 120000 then
+  if p_elapsed_ms is null or p_elapsed_ms < v_min_ms or p_elapsed_ms > v_max_ms then
     raise exception 'invalid elapsed_ms';
   end if;
   if p_crumbs is null or p_crumbs < 0 or p_crumbs > 24 then

@@ -28,7 +28,7 @@
         <span id="hud-timer" class="hud-val">00:00 / 剩 120s</span>
       </div>
       <div class="hud-row">
-        <span class="hud-label">🍞 面包屑</span>
+        <span id="hud-crumbs-label" class="hud-label">🍞 面包屑</span>
         <span id="hud-crumbs" class="hud-val">0 / 24</span>
       </div>
       <div class="hud-row">
@@ -89,7 +89,7 @@
   <section id="screen-start" class="title-screen">
     <div class="title-top-bar">
       <div class="title-top-left">
-        <span class="game-badge title-level-badge">第 1 关 · 深夜巨人厨房</span>
+        <span id="title-level-badge" class="game-badge title-level-badge">第 1 关 · 深夜巨人厨房</span>
         <span class="landscape-tip">📱 自动横屏 · 横握顺手</span>
       </div>
       <div class="title-top-right">
@@ -113,6 +113,10 @@
     </header>
 
     <footer class="title-bottom-dock">
+      <div id="title-level-switch" class="level-switch" role="tablist" aria-label="选择关卡">
+        <button id="btn-level-1" class="level-pill active" type="button" role="tab" aria-selected="true" data-level="level1">🍳 第一关 · 深夜厨房</button>
+        <button id="btn-level-2" class="level-pill" type="button" role="tab" aria-selected="false" data-level="level2">⛈️ 第二关 · 雷雨古堡</button>
+      </div>
       <div id="title-best-bar" class="title-best-bar">踩着大奶酪轮闯入巨人厨房，安全滚进暖光老鼠洞！</div>
       <div class="title-actions">
         <button id="btn-open-leaderboard" class="btn-dock-side" type="button">
@@ -195,6 +199,11 @@
         </div>
       </div>
 
+      <div class="lb-level-tabs" role="tablist" aria-label="选择排行榜关卡">
+        <button id="tab-lb-level1" class="lb-level-tab active" type="button" role="tab" aria-selected="true">🍳 第一关 · 厨房</button>
+        <button id="tab-lb-level2" class="lb-level-tab" type="button" role="tab" aria-selected="false">⛈️ 第二关 · 古堡</button>
+      </div>
+
       <div class="lb-profile-bar">
         <div class="lb-profile-info">
           <span class="lb-profile-label">我的昵称</span>
@@ -265,7 +274,7 @@
       </div>
 
       <div class="ctrl-star-tip">
-        <span>⭐ 3 星条件：</span>≤ 65 秒送达 · 收集 ≥ 18 颗面包屑 · 奶酪完整度 ≥ 2 格
+        <span>⭐ 3 星条件：</span><span id="ctrl-star-tip-text">≤ 65 秒送达 · 收集 ≥ 18 颗面包屑 · 奶酪完整度 ≥ 2 格</span>
       </div>
 
       <button id="btn-controls-ok" class="btn-primary" type="button">知道了</button>
@@ -324,7 +333,7 @@
           <div id="vic-time" class="stat-v">0.0 秒</div>
         </div>
         <div class="stat-box">
-          <div class="stat-k">收集面包屑</div>
+          <div id="vic-crumbs-label" class="stat-k">收集面包屑</div>
           <div id="vic-crumbs" class="stat-v">0 / 24</div>
         </div>
         <div class="stat-box">
@@ -336,6 +345,7 @@
       <ul id="vic-checklist" class="checklist"></ul>
 
       <div class="btn-stack" style="margin-top: 10px;">
+        <button id="btn-victory-next" class="btn-primary btn-next-level hidden" type="button">挑战第 2 关 · 雷雨古堡 ⛈️</button>
         <button id="btn-victory-retry" class="btn-primary" type="button">再来一次 🧀</button>
         <div class="btn-row">
           <button id="btn-victory-leaderboard" class="btn-secondary" type="button">🏆 查看排行榜</button>
@@ -355,15 +365,18 @@
   <!-- 本地离线 Three.js 与模块化脚本（零外网依赖，双击 index.html 与本地服务均可直接运行） -->
   <script src="vendor/three.min.js"></script>
   <script src="js/levels/level1.js"></script>
+  <script src="js/levels/level2.js"></script>
   <script src="js/skins.js"></script>
   <script src="js/bgm.js"></script>
   <script src="js/audio.js"></script>
   <script src="js/effects.js"></script>
   <script src="js/scene-props.js"></script>
+  <script src="js/scene-castle.js"></script>
   <script src="js/scene.js"></script>
   <script src="js/player-cheese.js"></script>
   <script src="js/player-mouse.js"></script>
   <script src="js/player.js"></script>
+  <script src="js/obstacles-castle.js"></script>
   <script src="js/obstacles.js"></script>
   <script src="js/leaderboard.js"></script>
   <script src="js/ui.js"></script>
