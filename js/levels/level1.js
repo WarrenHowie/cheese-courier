@@ -16,7 +16,7 @@ window.CheeseCourier.LEVELS.level1 = {
   collectibleLabel: '面包屑',
   collectibleIcon: '🍞',
   spawnCheckpointName: '起点 · 橱柜台面',
-  minValidTimeMs: 12000,
+  minValidTimeMs: 6000,
   timeLimit: 120,
   starThresholds: {
     fastTime: 65,

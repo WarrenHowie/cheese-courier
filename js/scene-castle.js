@@ -24,6 +24,7 @@ window.CheeseCourier.CastleSceneBuilder = {
     this.playerAuraLight = null;
     this.castleBaseHemi = this.mobile ? 0.36 : 0.28;
     this.castleBaseMoon = this.mobile ? 0.56 : 0.46;
+    this.castleTorchScale = 1.0;
     this.castleBgBase = new THREE.Color(0x05080f);
     this.castleBgFlash = new THREE.Color(0x4c6896);
     this.castleSkyBase = new THREE.Color(0x283852);
@@ -960,6 +961,32 @@ window.CheeseCourier.CastleSceneBuilder = {
   },
 
   /**
+   * 古堡专属「迷雾极暗模式」：大幅收紧孤灯光圈与压黑环境光，仅留浓密黑雾与闪电瞬间破雾！
+   */
+  setDarkFogMode(enabled) {
+    const dark = !!enabled;
+    this.castleBaseHemi = dark ? (this.mobile ? 0.11 : 0.075) : (this.mobile ? 0.36 : 0.28);
+    this.castleBaseMoon = dark ? (this.mobile ? 0.16 : 0.12) : (this.mobile ? 0.56 : 0.46);
+    this.castleTorchScale = dark ? 0.26 : 1.0;
+    this.castleBgBase.setHex(dark ? 0x020408 : 0x05080f);
+
+    if (this.scene && this.scene.background && this.scene.background.isColor) {
+      this.scene.background.copy(this.castleBgBase);
+    }
+    if (this.scene && this.scene.fog) {
+      this.scene.fog.color.setHex(dark ? 0x020408 : 0x060911);
+      this.scene.fog.density = dark ? 0.064 : 0.0175;
+    }
+    if (this.castleHemiLight) this.castleHemiLight.intensity = this.castleBaseHemi;
+    if (this.castleMoonLight) this.castleMoonLight.intensity = this.castleBaseMoon;
+    if (this.playerAuraLight) {
+      this.playerAuraLight.intensity = dark ? 7.4 : 6.2;
+      this.playerAuraLight.distance = dark ? 5.6 : 8.8;
+      this.playerAuraLight.decay = dark ? 1.9 : 1.75;
+    }
+  },
+
+  /**
    * 每帧轻量更新：滚动窗外暴雨 UV、摇曳残烛火光、跟随主角柔光、移动石桥、高反差双闪闪电 + 延迟闷雷
    */
   update(dt, time, playerPos, opts = {}) {
@@ -982,10 +1009,11 @@ window.CheeseCourier.CastleSceneBuilder = {
       }
     }
     if (this.castleTorchLights) {
+      const tScale = this.castleTorchScale !== undefined ? this.castleTorchScale : 1.0;
       for (let i = 0; i < this.castleTorchLights.length; i++) {
         const tl = this.castleTorchLights[i];
         const wob = 1 + Math.sin(time * 7.2 + tl.phase) * 0.08 + Math.cos(time * 13.7 + tl.phase) * 0.04;
-        tl.light.intensity = tl.base * wob;
+        tl.light.intensity = tl.base * tScale * wob;
       }
     }
 
@@ -1075,7 +1103,8 @@ window.CheeseCourier.CastleSceneBuilder = {
     }
 
     if (this.goalLight) {
-      this.goalLight.intensity = 26 + Math.sin(time * 3.8) * 4.5;
+      const baseGoal = this.darkFogMode ? 14 : 26;
+      this.goalLight.intensity = baseGoal + Math.sin(time * 3.8) * (this.darkFogMode ? 2.8 : 4.5);
     }
   }
 };

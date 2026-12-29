@@ -25,6 +25,9 @@ window.CheeseCourier.KitchenScene = class KitchenScene {
     this.moonLight = null;
     this.sinkDrop = null;
     this.cameraColliders = [];
+    this.darkFogMode = false;
+    this.kitchenBaseLights = [];
+    this.playerAuraLight = null;
 
     // 主体场景构建分发口：按 levelData.theme 选择主题流程（默认 kitchen，便于后续挂接第 2 关主题）
     this._buildTheme(this.level.theme || 'kitchen');
@@ -72,10 +75,22 @@ window.CheeseCourier.KitchenScene = class KitchenScene {
   _buildLighting() {
     this.scene.background = new THREE.Color(0x161d2e);
     this.scene.fog = new THREE.FogExp2(0x171f31, 0.0085);
+    this.kitchenBaseLights = [];
+
+    // 零阴影随身孤灯（迷雾极暗模式专用，默认关闭零开销）
+    const kitchenAura = new THREE.PointLight(0xffd28e, 0, 6.8, 1.85);
+    kitchenAura.position.set(this.level.spawn.x, this.level.spawn.y + 1.5, this.level.spawn.z - 0.5);
+    this.scene.add(kitchenAura);
+    this.playerAuraLight = kitchenAura;
+
+    const trackKitchenLight = (light) => {
+      this.kitchenBaseLights.push({ light, baseIntensity: light.intensity });
+      return light;
+    };
 
     if (this.mobile) {
       // 移动端 60fps 精简光照：1 半球光 + 1 盏随玩家区段平滑跟随的暖黄吊灯点光 + 1 盏紧跟玩家的 512 月光阴影
-      const hemi = new THREE.HemisphereLight(0xaac3e8, 0x8f6946, 1.08);
+      const hemi = trackKitchenLight(new THREE.HemisphereLight(0xaac3e8, 0x8f6946, 1.08));
       this.scene.add(hemi);
 
       // 保留全部 3 盏复古吊灯造型（视觉完整）
@@ -96,7 +111,7 @@ window.CheeseCourier.KitchenScene = class KitchenScene {
       this.scene.add(warm);
       this.mobileWarmLight = warm;
 
-      const moonLight = new THREE.DirectionalLight(0x8ec0ff, 1.28);
+      const moonLight = trackKitchenLight(new THREE.DirectionalLight(0x8ec0ff, 1.28));
       moonLight.position.set(13, 14, 7);
       moonLight.target.position.set(-3.2, 3.6, 4.8);
       moonLight.castShadow = true;
@@ -116,17 +131,17 @@ window.CheeseCourier.KitchenScene = class KitchenScene {
 
     // 桌面端高画质：完整多点暖黄吊灯 + 双 1024 柔影
     // 1. 弱环境光：暖木底部反光 + 冷夜空顶部柔光
-    const hemi = new THREE.HemisphereLight(0x9cb8e4, 0x735237, 0.84);
+    const hemi = trackKitchenLight(new THREE.HemisphereLight(0x9cb8e4, 0x735237, 0.84));
     this.scene.add(hemi);
 
     // 2. 起点吊灯暖光补光（照亮小鼠与奶酪轮各个角度）
-    const startWarm = new THREE.PointLight(0xffcb80, 32, 26, 1.3);
+    const startWarm = trackKitchenLight(new THREE.PointLight(0xffcb80, 32, 26, 1.3));
     startWarm.position.set(-2.5, 7.6, 3.8);
     this.scene.add(startWarm);
     this._createPendantFixture(-2.5, 8.2, 3.8);
 
     // 3. 主暖黄吊灯（单次 SpotLight 柔影 1024×1024，稳跑 60fps）
-    const mainSpot = new THREE.SpotLight(0xffbe63, 78, 36, Math.PI * 0.45, 0.72, 1.2);
+    const mainSpot = trackKitchenLight(new THREE.SpotLight(0xffbe63, 78, 36, Math.PI * 0.45, 0.72, 1.2));
     mainSpot.position.set(-2.6, 8.0, -10.8);
     mainSpot.target.position.set(-3.4, 2.8, -11.5);
     mainSpot.castShadow = true;
@@ -138,24 +153,24 @@ window.CheeseCourier.KitchenScene = class KitchenScene {
     this.scene.add(mainSpot);
     this.scene.add(mainSpot.target);
 
-    const mainBounce = new THREE.PointLight(0xffb85c, 24, 28, 1.35);
+    const mainBounce = trackKitchenLight(new THREE.PointLight(0xffb85c, 24, 28, 1.35));
     mainBounce.position.set(-2.6, 7.7, -10.8);
     this.scene.add(mainBounce);
     this._createPendantFixture(-2.6, 8.2, -10.8);
 
     // 4. 巨人餐桌上方暖黄吊灯（无额外阴影开销，温暖照亮茶杯/方糖/捕鼠夹）
-    const tableLamp = new THREE.PointLight(0xffbe68, 48, 34, 1.25);
+    const tableLamp = trackKitchenLight(new THREE.PointLight(0xffbe68, 48, 34, 1.25));
     tableLamp.position.set(-1.6, 7.6, -33.5);
     this.scene.add(tableLamp);
     this._createPendantFixture(-1.6, 8.0, -33.5);
 
     // 地板后段暖光补光
-    const floorWarm = new THREE.PointLight(0xffca80, 26, 26, 1.3);
+    const floorWarm = trackKitchenLight(new THREE.PointLight(0xffca80, 26, 26, 1.3));
     floorWarm.position.set(-1.6, 5.8, -53.5);
     this.scene.add(floorWarm);
 
     // 5. 窗外偏冷的蓝色月光（平行光，与暖黄吊灯形成迷人冷暖对比 + 全场景柔和阴影）
-    const moonLight = new THREE.DirectionalLight(0x88bcff, 1.25);
+    const moonLight = trackKitchenLight(new THREE.DirectionalLight(0x88bcff, 1.25));
     moonLight.position.set(19, 15, -22);
     moonLight.target.position.set(-2.5, 1.4, -27);
     moonLight.castShadow = true;
@@ -575,6 +590,35 @@ window.CheeseCourier.KitchenScene = class KitchenScene {
     return window.CheeseCourier.CastleSceneBuilder._buildCastleGoalHearth.apply(this, arguments);
   }
 
+  /**
+   * 实时开关「迷雾极暗模式」：同时支持厨房与古堡两关，切换即时生效且零帧率损耗
+   */
+  setDarkFogMode(enabled) {
+    this.darkFogMode = !!enabled;
+    if (this.theme === 'castle') {
+      window.CheeseCourier.CastleSceneBuilder.setDarkFogMode.call(this, this.darkFogMode);
+      return;
+    }
+
+    const dark = this.darkFogMode;
+    if (this.scene.background && this.scene.background.isColor) {
+      this.scene.background.setHex(dark ? 0x04060b : 0x161d2e);
+    }
+    if (this.scene.fog) {
+      this.scene.fog.color.setHex(dark ? 0x04060c : 0x171f31);
+      this.scene.fog.density = dark ? 0.068 : 0.0085;
+    }
+    const scale = dark ? 0.14 : 1.0;
+    for (let i = 0; i < this.kitchenBaseLights.length; i++) {
+      const item = this.kitchenBaseLights[i];
+      item.light.intensity = item.baseIntensity * scale;
+    }
+    if (this.playerAuraLight) {
+      this.playerAuraLight.intensity = dark ? 8.8 : 0;
+      this.playerAuraLight.distance = dark ? 6.6 : 6.8;
+    }
+  }
+
   update(dt, time, playerPos = null, opts = {}) {
     if (this.theme === 'castle') {
       window.CheeseCourier.CastleSceneBuilder.update.call(this, dt, time, playerPos, opts);
@@ -607,7 +651,12 @@ window.CheeseCourier.KitchenScene = class KitchenScene {
       }
 
       if (this.goalLight) {
-        this.goalLight.intensity = 26 + Math.sin(time * 3.4) * 5.0;
+        const baseGoal = this.darkFogMode ? 12 : 26;
+        this.goalLight.intensity = baseGoal + Math.sin(time * 3.4) * (this.darkFogMode ? 2.5 : 5.0);
+      }
+
+      if (this.playerAuraLight && this.darkFogMode && playerPos) {
+        this.playerAuraLight.position.set(playerPos.x, playerPos.y + 1.32, playerPos.z - 0.5);
       }
     }
 
@@ -634,7 +683,8 @@ window.CheeseCourier.KitchenScene = class KitchenScene {
         const tx = a.x + (b.x - a.x) * t;
         const ty = a.y + (b.y - a.y) * t;
         const tz = a.z + (b.z - a.z) * t;
-        const ti = a.intensity + (b.intensity - a.intensity) * t + (pz < -55 ? Math.sin(time * 3.4) * 4.0 : 0);
+        const warmScale = this.darkFogMode ? (this.theme === 'castle' ? 0.26 : 0.14) : 1.0;
+        const ti = (a.intensity + (b.intensity - a.intensity) * t + (pz < -55 ? Math.sin(time * 3.4) * 4.0 : 0)) * warmScale;
         const td = a.distance + (b.distance - a.distance) * t;
         const k = Math.min(1, dt * 6);
         this.mobileWarmLight.position.x += (tx - this.mobileWarmLight.position.x) * k;

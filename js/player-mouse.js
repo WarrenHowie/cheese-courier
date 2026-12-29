@@ -706,12 +706,81 @@ window.CheeseCourier.MouseVisuals = {
     crownGroup.add(frontGem);
     head.add(crownGroup);
 
+    // 5f. 暗夜伯爵哥特高礼帽 + 红宝石蝙蝠徽章（第 2 关古堡专属）
+    const vampireGroup = new THREE.Group();
+    vampireGroup.position.set(0.015, 0.168, -0.015);
+    vampireGroup.rotation.z = -0.14;
+    vampireGroup.rotation.x = -0.05;
+    vampireGroup.visible = false;
+    const vampBrim = new THREE.Mesh(new THREE.CylinderGeometry(0.132, 0.136, 0.014, 20), capMat);
+    vampBrim.position.y = 0.01;
+    vampBrim.castShadow = true;
+    vampireGroup.add(vampBrim);
+    const vampTop = new THREE.Mesh(new THREE.CylinderGeometry(0.092, 0.078, 0.128, 20), capMat);
+    vampTop.position.y = 0.076;
+    vampTop.castShadow = true;
+    vampireGroup.add(vampTop);
+    const vampBand = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.081, 0.026, 20), capBadgeMat);
+    vampBand.position.y = 0.032;
+    vampireGroup.add(vampBand);
+    const vampGem = new THREE.Mesh(new THREE.OctahedronGeometry(0.021, 0), capBadgeMat);
+    vampGem.position.set(0, 0.036, -0.086);
+    vampireGroup.add(vampGem);
+    // 两侧小蝙蝠翼饰
+    [-1, 1].forEach((side) => {
+      const wing = new THREE.Mesh(new THREE.ConeGeometry(0.028, 0.068, 4), capMat);
+      wing.position.set(side * 0.088, 0.065, -0.018);
+      wing.rotation.z = -side * 1.12;
+      wing.rotation.y = side * 0.28;
+      wing.scale.set(0.45, 1.0, 1.0);
+      vampireGroup.add(wing);
+    });
+    head.add(vampireGroup);
+
+    // 5g. 古堡圣骑士金属头盔 + 绯红高羽冠（古堡 3 星 / 挑战词条专属）
+    const knightGroup = new THREE.Group();
+    knightGroup.position.set(0, 0.128, -0.006);
+    knightGroup.visible = false;
+    const helmDome = new THREE.Mesh(
+      new THREE.SphereGeometry(0.146, 20, 14, 0, Math.PI * 2, 0, Math.PI * 0.56),
+      capMat
+    );
+    helmDome.scale.set(1.06, 0.92, 1.12);
+    helmDome.position.y = 0.008;
+    helmDome.castShadow = true;
+    knightGroup.add(helmDome);
+    const helmBrow = new THREE.Mesh(new THREE.TorusGeometry(0.146, 0.014, 8, 22), capMat);
+    helmBrow.rotation.x = Math.PI / 2 - 0.06;
+    helmBrow.position.set(0, 0.022, -0.006);
+    knightGroup.add(helmBrow);
+    const nasalGuard = new THREE.Mesh(new THREE.BoxGeometry(0.026, 0.072, 0.024), capMat);
+    nasalGuard.position.set(0, 0.002, -0.158);
+    knightGroup.add(nasalGuard);
+    // 烈红骑士羽冠（沿头顶向后舒展 5 颗柔顺绒羽）
+    const plumePts = [
+      [0, 0.156, -0.03, 0.028],
+      [0, 0.178, 0.015, 0.034],
+      [0, 0.172, 0.068, 0.032],
+      [0, 0.146, 0.118, 0.027],
+      [0, 0.106, 0.156, 0.022]
+    ];
+    plumePts.forEach(([px, py, pz, pr]) => {
+      const tuft = new THREE.Mesh(new THREE.SphereGeometry(pr, 12, 10), capBadgeMat);
+      tuft.scale.set(0.68, 1.0, 1.25);
+      tuft.position.set(px, py, pz);
+      tuft.castShadow = true;
+      knightGroup.add(tuft);
+    });
+    head.add(knightGroup);
+
     this.headwearGroups = {
       cap: capGroup,
       chef: chefGroup,
       ninja: ninjaGroup,
       beret: beretGroup,
-      crown: crownGroup
+      crown: crownGroup,
+      vampire: vampireGroup,
+      knight: knightGroup
     };
 
     // 6. 高细分柔顺针织小围巾 + 丝滑曲线飘带（告别生硬方块！）
@@ -816,15 +885,17 @@ window.CheeseCourier.MouseVisuals = {
 
     const isCrown = skin.headwear === 'crown';
     const isNinja = skin.headwear === 'ninja';
-    m.hatMainMat.metalness = isCrown ? 0.48 : 0.0;
-    m.hatMainMat.roughness = isCrown ? 0.26 : 0.56;
-    m.hatMainMat.emissive.setHex(isCrown ? 0x4a3100 : (c.scarfEmissive || 0x161210));
-    m.hatMainMat.emissiveIntensity = isCrown ? 0.28 : 0.14;
+    const isKnight = skin.headwear === 'knight';
+    const isVampire = skin.headwear === 'vampire';
+    m.hatMainMat.metalness = isKnight ? 0.72 : (isCrown ? 0.48 : (isVampire ? 0.12 : 0.0));
+    m.hatMainMat.roughness = isKnight ? 0.24 : (isCrown ? 0.26 : (isVampire ? 0.48 : 0.56));
+    m.hatMainMat.emissive.setHex(isCrown ? 0x4a3100 : (isKnight ? 0x1c2738 : (c.scarfEmissive || 0x161210)));
+    m.hatMainMat.emissiveIntensity = isCrown ? 0.28 : (isKnight ? 0.22 : 0.14);
 
-    m.hatAccentMat.metalness = isNinja ? 0.65 : (isCrown ? 0.25 : 0.15);
-    m.hatAccentMat.roughness = isNinja ? 0.24 : 0.36;
-    m.hatAccentMat.emissive.setHex(isCrown ? 0x6b0b26 : (isNinja ? 0x1e293b : 0x3a2600));
-    m.hatAccentMat.emissiveIntensity = isCrown ? 0.38 : 0.2;
+    m.hatAccentMat.metalness = isNinja ? 0.65 : (isCrown || isVampire ? 0.30 : 0.15);
+    m.hatAccentMat.roughness = isNinja ? 0.24 : (isVampire ? 0.26 : 0.36);
+    m.hatAccentMat.emissive.setHex(isCrown || isVampire ? 0x6b0b26 : (isKnight ? 0x4f0a0a : (isNinja ? 0x1e293b : 0x3a2600)));
+    m.hatAccentMat.emissiveIntensity = isCrown || isVampire ? 0.42 : (isKnight ? 0.26 : 0.2);
 
     const targetHat = skin.headwear || 'cap';
     Object.keys(this.headwearGroups).forEach((key) => {

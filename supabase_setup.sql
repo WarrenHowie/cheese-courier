@@ -19,8 +19,8 @@ create table if not exists public.leaderboard_scores (
   updated_at timestamptz not null default now(),
   constraint leaderboard_scores_level_client_unique unique (level_id, client_id),
   constraint leaderboard_scores_elapsed_ms_check check (
-    (level_id = 'level1' and elapsed_ms between 12000 and 120000)
-    or (level_id = 'level2' and elapsed_ms between 15000 and 135000)
+    (level_id = 'level1' and elapsed_ms between 6000 and 120000)
+    or (level_id = 'level2' and elapsed_ms between 6000 and 135000)
   )
 );
 
@@ -74,10 +74,10 @@ begin
   end if;
 
   if p_level_id = 'level1' then
-    v_min_ms := 12000;
+    v_min_ms := 6000;
     v_max_ms := 120000;
   elsif p_level_id = 'level2' then
-    v_min_ms := 15000;
+    v_min_ms := 6000;
     v_max_ms := 135000;
   else
     raise exception 'invalid level_id';
@@ -183,8 +183,8 @@ create table if not exists public.ghost_replays (
   updated_at timestamptz not null default now(),
   constraint ghost_replays_level_client_unique unique (level_id, client_id),
   constraint ghost_replays_elapsed_ms_check check (
-    (level_id = 'level1' and elapsed_ms between 12000 and 120000)
-    or (level_id = 'level2' and elapsed_ms between 15000 and 135000)
+    (level_id = 'level1' and elapsed_ms between 6000 and 120000)
+    or (level_id = 'level2' and elapsed_ms between 6000 and 135000)
   )
 );
 
@@ -234,10 +234,10 @@ begin
   end if;
 
   if p_level_id = 'level1' then
-    v_min_ms := 12000;
+    v_min_ms := 6000;
     v_max_ms := 120000;
   elsif p_level_id = 'level2' then
-    v_min_ms := 15000;
+    v_min_ms := 6000;
     v_max_ms := 135000;
   else
     raise exception 'invalid level_id';

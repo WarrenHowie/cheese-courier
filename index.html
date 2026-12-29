@@ -23,6 +23,7 @@
   <!-- 游戏中 HUD（左上角显示计时、面包屑、奶酪完整度、加速条） -->
   <div id="hud" class="hidden">
     <div class="hud-top-left">
+      <div id="hud-mutator-badges" class="hud-mutator-badges hidden" aria-label="已开启挑战词条"></div>
       <div class="hud-row">
         <span class="hud-label">⏱ 计时</span>
         <span id="hud-timer" class="hud-val">00:00 / 剩 120s</span>
@@ -117,9 +118,15 @@
     </header>
 
     <footer class="title-bottom-dock">
-      <div id="title-level-switch" class="level-switch" role="tablist" aria-label="选择关卡">
-        <button id="btn-level-1" class="level-pill active" type="button" role="tab" aria-selected="true" data-level="level1">🍳 第一关 · 深夜厨房</button>
-        <button id="btn-level-2" class="level-pill" type="button" role="tab" aria-selected="false" data-level="level2">⛈️ 第二关 · 雷雨古堡</button>
+      <div class="title-controls-row">
+        <div id="title-level-switch" class="level-switch" role="tablist" aria-label="选择关卡">
+          <button id="btn-level-1" class="level-pill active" type="button" role="tab" aria-selected="true" data-level="level1">🍳 第一关 · 深夜厨房</button>
+          <button id="btn-level-2" class="level-pill" type="button" role="tab" aria-selected="false" data-level="level2">⛈️ 第二关 · 雷雨古堡</button>
+        </div>
+        <div id="title-mutator-bar" class="mutator-bar" role="group" aria-label="挑战词条">
+          <button id="btn-mut-fragile" class="mutator-pill mut-fragile" type="button" aria-pressed="false" title="1格完整度一碰即碎，但极速与冲刺回能大幅增强（不计入常规全服榜）">💥 脆皮极限</button>
+          <button id="btn-mut-darkfog" class="mutator-pill mut-darkfog" type="button" aria-pressed="false" title="浓雾笼罩仅靠随身孤灯探路，通关可解锁圣骑士与红酒蜡酪皮肤">🌫 迷雾极暗</button>
+        </div>
       </div>
       <div class="title-meta-row">
         <div id="title-best-bar" class="title-best-bar">踩着大奶酪轮闯入巨人厨房，安全滚进暖光老鼠洞！</div>
@@ -168,7 +175,7 @@
       <div class="skins-header">
         <div class="skins-title-wrap">
           <h2 id="skins-title" class="skins-title">🎨 外观衣橱</h2>
-          <span id="skins-count-badge" class="skins-count-badge">2 / 10</span>
+          <span id="skins-count-badge" class="skins-count-badge">2 / 14</span>
         </div>
         <button id="btn-skins-close" class="lb-tool-btn" type="button" title="关闭衣橱" aria-label="关闭衣橱">✕</button>
       </div>
@@ -332,6 +339,7 @@
       <div id="victory-stars" class="stars-row" aria-label="星级评价"></div>
       <h2 id="victory-rank" class="modal-title" style="font-size:26px;">传奇奶酪杂技大师！</h2>
       <div id="vic-rank-status" class="vic-rank-status">正在同步排行榜成绩…</div>
+      <div id="vic-mutator-status" class="vic-mutator-status hidden"></div>
       <div id="vic-ghost-status" class="vic-ghost-status hidden"></div>
       <button id="vic-unlock-banner" class="vic-unlock-banner hidden" type="button"></button>
 

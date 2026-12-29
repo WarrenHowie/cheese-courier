@@ -243,6 +243,77 @@ window.CheeseCourier.CheeseVisuals = {
           ? [[56, 56, 9], [202, 70, 8], [150, 134, 7], [68, 198, 8], [198, 194, 9], [128, 34, 7]]
           : [[26, 28, 8], [94, 94, 7], [164, 30, 9], [240, 96, 8], [316, 32, 7], [394, 92, 9], [466, 30, 8]];
         stars.forEach(([sx, sy, sr]) => drawStar4(sx, sy, sr));
+      } else if (p.pattern === 'bluevein') {
+        // 古堡暗夜蓝纹芝士：青蓝大理石静脉菌丝 + 细斑点
+        ctx.save();
+        ctx.lineCap = 'round';
+        const veins = isSide
+          ? [
+              [18, 96, 78, 52, 138, 118, 224, 62],
+              [42, 204, 108, 146, 174, 194, 236, 142],
+              [92, 22, 116, 82, 152, 128, 138, 228],
+              [28, 152, 82, 166, 132, 108, 198, 118]
+            ]
+          : [
+              [0, 34, 110, 84, 220, 22, 340, 92],
+              [150, 108, 270, 38, 390, 98, 512, 34],
+              [40, 14, 155, 62, 280, 108, 430, 56]
+            ];
+        veins.forEach(([x0, y0, x1, y1, x2, y2, x3, y3]) => {
+          ctx.strokeStyle = p.veinSoft || 'rgba(92, 138, 174, 0.42)';
+          ctx.lineWidth = isSide ? 6.5 : 5.2;
+          ctx.beginPath();
+          ctx.moveTo(x0, y0);
+          ctx.bezierCurveTo(x1, y1, x2, y2, x3, y3);
+          ctx.stroke();
+          ctx.strokeStyle = p.veinColor || 'rgba(43, 86, 126, 0.72)';
+          ctx.lineWidth = isSide ? 2.4 : 2.0;
+          ctx.stroke();
+        });
+        ctx.fillStyle = p.veinColor || 'rgba(43, 86, 126, 0.72)';
+        const specks = isSide
+          ? [[72, 114, 3.2], [172, 92, 2.8], [116, 174, 3.6], [194, 166, 2.6], [62, 62, 2.4]]
+          : [[64, 52, 2.6], [192, 76, 3.0], [312, 44, 2.6], [448, 78, 3.0]];
+        specks.forEach(([sx, sy, sr]) => {
+          ctx.beginPath();
+          ctx.arc(sx, sy, sr, 0, Math.PI * 2);
+          ctx.fill();
+        });
+        ctx.restore();
+      } else if (p.pattern === 'winewax') {
+        // 古堡窖藏红酒蜡酪：复古酒标金环 + 菱形皇室格纹暗纹
+        ctx.save();
+        ctx.strokeStyle = p.waxGold || 'rgba(248, 206, 102, 0.78)';
+        if (isSide) {
+          ctx.lineWidth = 3.2;
+          ctx.beginPath();
+          ctx.arc(128, 128, 110, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.lineWidth = 1.4;
+          ctx.setLineDash([7, 5]);
+          ctx.beginPath();
+          ctx.arc(128, 128, 98, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.setLineDash([]);
+        } else {
+          ctx.lineWidth = 2.6;
+          ctx.beginPath();
+          ctx.moveTo(0, 16);
+          ctx.lineTo(w, 16);
+          ctx.moveTo(0, h - 16);
+          ctx.lineTo(w, h - 16);
+          ctx.stroke();
+          ctx.lineWidth = 1.4;
+          ctx.globalAlpha = 0.45;
+          for (let x = 0; x < w; x += 48) {
+            ctx.beginPath();
+            ctx.moveTo(x, 22);
+            ctx.lineTo(x + 24, h * 0.5);
+            ctx.lineTo(x, h - 22);
+            ctx.stroke();
+          }
+        }
+        ctx.restore();
       }
     };
 

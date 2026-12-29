@@ -136,6 +136,11 @@ window.CheeseCourier.GameApp = class GameApp {
     this.runGhostSnapshot = null; // 当前局实际陪跑的幽灵快照（用于通关对比）
     this.lastRecordedGhost = null; // 本局通关瞬间定格的录制轨迹
 
+    // 玩法挑战词条（脆皮极限 / 迷雾极暗，可单独或叠加开启）
+    this.mutatorStorageKey = 'cheese_courier_mutators_v1';
+    this.mutators = this._loadMutators();
+    this.runMutators = { ...this.mutators };
+
     this._initRenderer();
     this._initWorld();
     this._initUI();
@@ -148,8 +153,10 @@ window.CheeseCourier.GameApp = class GameApp {
     this.player.resetTo(this.level.spawn, false);
     this.player.invulnTimer = 0;
     this.player.root.visible = true;
+    this.kitchen.setDarkFogMode(this.mutators.darkFog);
     this._snapCameraToPlayer();
     this.ui.syncLevelMeta(this.level);
+    this.ui.syncMutators(this.mutators);
     this.ui.showScreen('start');
     this.audio.setTheme(this.level.theme || 'kitchen');
     this.audio.setBgmMode('title');
@@ -172,6 +179,42 @@ window.CheeseCourier.GameApp = class GameApp {
       // ignore URLSearchParams errors
     }
     return levels.level1;
+  }
+
+  _loadMutators() {
+    const res = { fragile: false, darkFog: false };
+    try {
+      const raw = localStorage.getItem(this.mutatorStorageKey);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object') {
+          res.fragile = !!parsed.fragile;
+          res.darkFog = !!parsed.darkFog;
+        }
+      }
+    } catch (_) {
+      // ignore storage errors
+    }
+    return res;
+  }
+
+  _saveMutators() {
+    try {
+      localStorage.setItem(this.mutatorStorageKey, JSON.stringify(this.mutators));
+    } catch (_) {
+      // ignore storage errors
+    }
+  }
+
+  toggleMutator(key) {
+    if (key !== 'fragile' && key !== 'darkFog') return;
+    this.audio.unlock();
+    this.mutators[key] = !this.mutators[key];
+    this._saveMutators();
+    this.ui.syncMutators(this.mutators);
+    if (key === 'darkFog' && this.kitchen && !(this.ui && this.ui.isSkinsOpen())) {
+      this.kitchen.setDarkFogMode(this.mutators.darkFog);
+    }
   }
 
   _detectTouchDevice() {
@@ -413,7 +456,7 @@ window.CheeseCourier.GameApp = class GameApp {
     this.leaderboard = new window.CheeseCourier.LeaderboardService();
     this.skins = new window.CheeseCourier.SkinManager();
     ['level1', 'level2'].forEach((lid) => {
-      this.skins.syncFromPersonalBest(this.leaderboard.getPersonalBest(lid));
+      this.skins.syncFromPersonalBest(this.leaderboard.getPersonalBest(lid), lid);
     });
     this._buildLevelSceneObjects();
   }
@@ -488,6 +531,9 @@ window.CheeseCourier.GameApp = class GameApp {
       yaw: this.level.spawn.yaw
     };
     this.player.resetTo(this.level.spawn, false);
+    this.player.invulnTimer = 0;
+    this.player.root.visible = true;
+    this.kitchen.setDarkFogMode(this.mutators.darkFog);
     this.camYaw = this.player.yaw || 0;
     this.camPitch = 0.21;
     this.camDist = this._getDefaultCamDist();
@@ -552,7 +598,8 @@ window.CheeseCourier.GameApp = class GameApp {
       onNextLevel: () => this.switchLevel('level2', true),
       onSelectLeaderboardLevel: (levelId) => this.selectLeaderboardLevel(levelId),
       onToggleGhostMode: () => this.cycleGhostMode(),
-      onRaceLeaderboardGhost: (levelId, entry, isMe) => this.raceLeaderboardGhost(levelId, entry, isMe)
+      onRaceLeaderboardGhost: (levelId, entry, isMe) => this.raceLeaderboardGhost(levelId, entry, isMe),
+      onToggleMutator: (key) => this.toggleMutator(key)
     });
     this.ui.syncMute(this.audio.muted);
     this.ui.setReducedMotion(this.reducedMotion);
@@ -774,8 +821,10 @@ window.CheeseCourier.GameApp = class GameApp {
       else this.wardrobe.previewCheeseId = focusSkin.id;
     }
 
+    this.player.setFragileMode(false);
     this.player.resetTo(this.level.spawn, false);
     this.player.invulnTimer = 0;
+    if (this.kitchen) this.kitchen.setDarkFogMode(false);
     this._applyWardrobePreview();
     this.ui.openSkinsModal();
     this._renderWardrobe();
@@ -794,6 +843,7 @@ window.CheeseCourier.GameApp = class GameApp {
     this._applySkinLoadout(eq.mouse, eq.cheese);
     this.player.resetTo(this.level.spawn, false);
     this.player.invulnTimer = 0;
+    if (this.kitchen) this.kitchen.setDarkFogMode(this.mutators.darkFog);
     this.ui.closeSkinsModal();
   }
 
@@ -922,14 +972,17 @@ window.CheeseCourier.GameApp = class GameApp {
     this.obstacles.resetAll();
     const eq = this.skins.getEquipped();
     this._applySkinLoadout(eq.mouse, eq.cheese);
+    this.player.setFragileMode(false);
     this.player.resetTo(this.level.spawn, false);
     this.player.invulnTimer = 0;
     this.player.root.visible = true;
+    if (this.kitchen) this.kitchen.setDarkFogMode(this.mutators.darkFog);
     if (this.ghost) {
       this.ghost.stopRecording();
       this.ghost.setVisible(false);
     }
     this.ui.updateGhostHud(null);
+    this.ui.syncMutators(this.mutators);
     this.state = 'start';
     this.ui.syncSkinsBadge(this.skins.hasUnseen());
     this.ui.syncLevelMeta(this.level);
@@ -1513,7 +1566,11 @@ window.CheeseCourier.GameApp = class GameApp {
     this.elapsed = 0;
     this.crumbsCollected = 0;
     this.totalHitsTaken = 0;
+    this.runMutators = { ...this.mutators };
+    this.player.setFragileMode(this.runMutators.fragile);
     this.minIntegrityReached = this.player.maxIntegrity;
+    if (this.kitchen) this.kitchen.setDarkFogMode(this.runMutators.darkFog);
+    this.ui.syncMutators(this.runMutators);
     this.shownTutorials.clear();
     this.currentCheckpoint = {
       id: 0,
@@ -1574,7 +1631,19 @@ window.CheeseCourier.GameApp = class GameApp {
       : (this.isTouchMode
         ? '左手摇杆随视角移动 · 单指滑屏 360° 转视角 · 右下键跳跃与加速'
         : 'WASD/方向键 随视角移动 · 鼠标拖拽或 Q/E 360°转视角 · 空格跳跃');
-    if (chosenGhost) {
+    if (this.runMutators.fragile || this.runMutators.darkFog) {
+      const tagNames = [];
+      if (this.runMutators.fragile) tagNames.push('💥 脆皮极限');
+      if (this.runMutators.darkFog) tagNames.push('🌫 迷雾极暗');
+      toastTitle = `🔥 试炼开跑 · ${tagNames.join(' + ')}`;
+      if (this.runMutators.fragile && this.runMutators.darkFog) {
+        startHint = '1 血一碰即碎 + 极暗孤灯浓雾！借助超快充能冲刺杀出重围！';
+      } else if (this.runMutators.fragile) {
+        startHint = '仅 1 格完整度一碰即碎！善用强化的极限加速与快速回能一气呵成！';
+      } else {
+        startHint = '浓雾锁路，紧盯脚下孤灯光圈与闪电破雾瞬间！';
+      }
+    } else if (chosenGhost) {
       const gSec = (chosenGhost.elapsedMs / 1000).toFixed(1);
       if (chosenGhost.source === 'rival') {
         toastTitle = `🎯 追影挑战 · ${chosenGhost.playerName}`;
@@ -1687,7 +1756,9 @@ window.CheeseCourier.GameApp = class GameApp {
     const rules = this.level.starThresholds;
     const fastOk = this.elapsed <= rules.fastTime;
     const crumbs3Ok = this.crumbsCollected >= rules.minCrumbsThreeStar;
-    const intactOk = effectiveIntegrity >= rules.minIntegrityThreeStar;
+    const intactOk = (this.runMutators && this.runMutators.fragile)
+      ? (this.totalHitsTaken === 0 && effectiveIntegrity >= 1)
+      : (effectiveIntegrity >= rules.minIntegrityThreeStar);
 
     const goodOk = this.elapsed <= rules.goodTime;
     const crumbs2Ok = this.crumbsCollected >= rules.minCrumbsTwoStar;
@@ -2023,13 +2094,16 @@ window.CheeseCourier.GameApp = class GameApp {
         const effectiveIntegrity = this._computeEffectiveIntegrity();
         const stars = this._computeStars(effectiveIntegrity);
         const newlyUnlocked = this.skins.recordVictory({
+          levelId: this.level.id,
           stars,
           elapsed: this.elapsed,
-          crumbs: this.crumbsCollected
+          crumbs: this.crumbsCollected,
+          mutators: this.runMutators
         });
         this.lastNewlyUnlockedSkins = newlyUnlocked;
         this.ui.syncSkinsBadge(this.skins.hasUnseen());
         this.ui.setVictoryNewSkins(newlyUnlocked);
+        this.ui.setVictoryMutatorStatus(this.runMutators);
         this.ui.showVictory({
           stars,
           elapsed: this.elapsed,
@@ -2041,7 +2115,8 @@ window.CheeseCourier.GameApp = class GameApp {
           maxIntegrity: this.player.maxIntegrity,
           rules: this.level.starThresholds,
           collectibleLabel: this.level.collectibleLabel || '面包屑',
-          hasNextLevel: this.level.id === 'level1' && !!(window.CheeseCourier.LEVELS && window.CheeseCourier.LEVELS.level2)
+          hasNextLevel: this.level.id === 'level1' && !!(window.CheeseCourier.LEVELS && window.CheeseCourier.LEVELS.level2),
+          fragileMode: !!(this.runMutators && this.runMutators.fragile)
         });
         this._handleVictoryGhost(this.elapsed);
         this._submitVictoryScore({
@@ -2096,10 +2171,11 @@ window.CheeseCourier.GameApp = class GameApp {
 
   _handleVictoryGhost(elapsedSec) {
     if (!this.ghost) return;
+    const isFragile = !!(this.runMutators && this.runMutators.fragile);
     let savedLocal = false;
     let replacedLocal = false;
     const rec = this.lastRecordedGhost;
-    if (rec) {
+    if (rec && !isFragile) {
       const saveRes = this.ghost.saveLocalGhostIfBetter(
         rec,
         (a, b) => this.leaderboard.compareScores(a, b)
@@ -2113,7 +2189,9 @@ window.CheeseCourier.GameApp = class GameApp {
       const targetSec = snap.elapsedMs / 1000;
       const diff = elapsedSec - targetSec;
       const who = snap.source === 'pb' ? '自己之前的最佳影子' : `「${snap.playerName}」的影子`;
-      const suffix = savedLocal ? ' · 已更新本关最佳影子' : '';
+      const suffix = isFragile
+        ? '（脆皮加速不覆盖常规影子）'
+        : (savedLocal ? ' · 已更新本关最佳影子' : '');
       if (diff <= -0.05) {
         this.ui.setVictoryGhostStatus(`👻 跑赢${who} ${Math.abs(diff).toFixed(1)} 秒！${suffix}`, 'beat');
       } else if (diff >= 0.05) {
@@ -2132,8 +2210,8 @@ window.CheeseCourier.GameApp = class GameApp {
       this.ui.setVictoryGhostStatus('', '');
     }
 
-    // 异步上传最佳幽灵到云端并刷新本关榜首缓存
-    if (rec) {
+    // 异步上传最佳幽灵到云端并刷新本关榜首缓存（脆皮极限含速度加成，不覆盖常规全服幽灵）
+    if (rec && !isFragile) {
       this.leaderboard.submitGhostReplay(rec).then((up) => {
         if (up && up.synced && up.saved) {
           delete this.cloudTopGhostCache[rec.levelId];
@@ -2147,6 +2225,10 @@ window.CheeseCourier.GameApp = class GameApp {
   }
 
   async _submitVictoryScore({ stars, elapsed, crumbs, integrity, totalHits }) {
+    if (this.runMutators && this.runMutators.fragile) {
+      this.ui.setVictoryRankStatus('⚡ 脆皮极限挑战达成！（加速词条不计入常规全服榜，已记入皮肤成就）');
+      return;
+    }
     this.ui.setVictoryRankStatus(
       this.leaderboard.isOnlineEnabled() ? '☁️ 正在同步全服排行榜…' : '正在保存本局纪录…'
     );

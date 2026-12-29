@@ -19,7 +19,7 @@ window.CheeseCourier.LEVELS.level2 = {
   collectibleLabel: '古堡珍馐',
   collectibleIcon: '🍗',
   timeLimit: 135,
-  minValidTimeMs: 15000,
+  minValidTimeMs: 6000,
   starThresholds: {
     fastTime: 72,
     goodTime: 96,

@@ -22,7 +22,7 @@ window.CheeseCourier.SUPABASE_CONFIG = {
  * 超出范围的异常成绩直接按校验未通过拦截，绝不伪造夹紧值上报云端！
  */
 window.CheeseCourier.SCORE_BOUNDS = {
-  elapsedMsMin: 12000,
+  elapsedMsMin: 6000,
   elapsedMsMax: 120000,
   crumbsMin: 0,
   crumbsMax: 24,
@@ -35,8 +35,8 @@ window.CheeseCourier.SCORE_BOUNDS = {
   nameMax: 12,
   allowedLevels: ['level1', 'level2'],
   perLevel: {
-    level1: { elapsedMsMin: 12000, elapsedMsMax: 120000, crumbsMax: 24 },
-    level2: { elapsedMsMin: 15000, elapsedMsMax: 135000, crumbsMax: 24 }
+    level1: { elapsedMsMin: 6000, elapsedMsMax: 120000, crumbsMax: 24 },
+    level2: { elapsedMsMin: 6000, elapsedMsMax: 135000, crumbsMax: 24 }
   }
 };
 

@@ -132,6 +132,56 @@ window.CheeseCourier.MOUSE_SKINS = [
     },
     headwear: 'crown',
     checkUnlock: (stats) => stats.bestStars >= 3
+  },
+  {
+    id: 'vampire_count',
+    category: 'mouse',
+    name: '暗夜伯爵鼠',
+    icon: '🦇',
+    desc: '冷月银毛配哥特高礼帽、红宝石扣与猩红丝绒领巾，雷雨古堡的神秘领主。',
+    unlockHint: '通关第 2 关「雷雨古堡」（任意星级）解锁',
+    swatch: ['#c5ccd8', '#7f1229', '#1e1b29'],
+    colors: {
+      fur: 0xc5ccd8,
+      furEmissive: 0x1a1e2c,
+      earOuter: 0xa7b0c2,
+      belly: 0xeef2f7,
+      pink: 0xe08ea6,
+      blush: 0xcf6382,
+      nose: 0x9c2848,
+      brow: 0x2a2438,
+      scarf: 0x8f142e,
+      scarfEmissive: 0x300510,
+      hatMain: 0x1e1a2b,
+      hatAccent: 0xe11d48
+    },
+    headwear: 'vampire',
+    checkUnlock: (stats) => stats.castleClears >= 1 || stats.castleBestStars >= 1
+  },
+  {
+    id: 'castle_knight',
+    category: 'mouse',
+    name: '古堡圣骑士',
+    icon: '⚔️',
+    desc: '铂银绒毛配中世纪金属骑盔与烈红羽冠，专为极限试炼而生的勇者！',
+    unlockHint: '第 2 关达成 3 星 或 开启「脆皮极限 / 迷雾极暗」通关',
+    swatch: ['#d8dee8', '#64748b', '#dc2626'],
+    colors: {
+      fur: 0xd8dee8,
+      furEmissive: 0x1e2533,
+      earOuter: 0xbcc5d4,
+      belly: 0xf8fafc,
+      pink: 0xf4a8bc,
+      blush: 0xe87996,
+      nose: 0x64748b,
+      brow: 0x334155,
+      scarf: 0x1d4ed8,
+      scarfEmissive: 0x0a1c52,
+      hatMain: 0x94a3b8,
+      hatAccent: 0xdc2626
+    },
+    headwear: 'knight',
+    checkUnlock: (stats) => stats.castleBestStars >= 3 || stats.mutatorClears >= 1
   }
 ];
 
@@ -283,6 +333,67 @@ window.CheeseCourier.CHEESE_SKINS = [
       cavityColor: 0xb86e09
     },
     checkUnlock: (stats) => stats.bestStars >= 3
+  },
+  {
+    id: 'blue_vein',
+    category: 'cheese',
+    name: '暗夜蓝纹芝士',
+    icon: '🫐',
+    desc: '象牙乳酪交织深邃青蓝大理石菌脉，古堡盛宴珍藏的神秘风味轮。',
+    unlockHint: '通关第 2 关「雷雨古堡」（任意星级）解锁',
+    swatch: ['#eae8dc', '#4b7b9e', '#1e3a5f'],
+    palette: {
+      pattern: 'bluevein',
+      sideCenter: '#efede2',
+      sideMid: '#d9d6c7',
+      sideEdge: '#b8b4a0',
+      rimEdge: '#b6b29e',
+      rimBody: '#e2dfd0',
+      holeHi: 'rgba(220, 240, 255, 0.58)',
+      holeInner: '#5d86a6',
+      holeMid: '#375c7d',
+      holeDark: '#1b344d',
+      holeShade: 'rgba(42, 74, 108, 0.48)',
+      veinColor: 'rgba(43, 86, 126, 0.72)',
+      veinSoft: 'rgba(92, 138, 174, 0.42)',
+      emissive: 0x11253a,
+      emissiveIntensity: 0.28,
+      roughness: 0.46,
+      metalness: 0.06,
+      chipColor: 0xd4d2c4,
+      cavityColor: 0x2c4e6b
+    },
+    checkUnlock: (stats) => stats.castleClears >= 1 || stats.castleBestStars >= 1
+  },
+  {
+    id: 'crimson_wine',
+    category: 'cheese',
+    name: '窖藏红酒蜡酪',
+    icon: '🍷',
+    desc: '酒窖陈酿波尔多红酒浸润的绯红蜡皮，点缀暗金古堡纹章，越夜越迷人。',
+    unlockHint: '第 2 关收集 ≥ 20 份珍馐 或 开启「脆皮极限 / 迷雾极暗」通关',
+    swatch: ['#b91c48', '#6b0f26', '#f5c542'],
+    palette: {
+      pattern: 'winewax',
+      sideCenter: '#b8254a',
+      sideMid: '#861634',
+      sideEdge: '#540c1f',
+      rimEdge: '#580d22',
+      rimBody: '#941a3a',
+      holeHi: 'rgba(255, 210, 170, 0.52)',
+      holeInner: '#6e122b',
+      holeMid: '#4c0a1d',
+      holeDark: '#2b040f',
+      holeShade: 'rgba(130, 22, 48, 0.48)',
+      waxGold: 'rgba(248, 206, 102, 0.78)',
+      emissive: 0x3b0816,
+      emissiveIntensity: 0.34,
+      roughness: 0.30,
+      metalness: 0.18,
+      chipColor: 0x9c1e3e,
+      cavityColor: 0x4a0b1d
+    },
+    checkUnlock: (stats) => stats.castleBestCrumbs >= 20 || stats.mutatorClears >= 1
   }
 ];
 
@@ -299,7 +410,13 @@ window.CheeseCourier.SkinManager = class SkinManager {
         clears: 0,
         bestStars: 0,
         bestCrumbs: 0,
-        bestTimeMs: 0
+        bestTimeMs: 0,
+        castleClears: 0,
+        castleBestStars: 0,
+        castleBestCrumbs: 0,
+        mutatorClears: 0,
+        fragileClears: 0,
+        darkFogClears: 0
       },
       unlockedMouse: ['classic'],
       unlockedCheese: ['swiss'],
@@ -321,7 +438,13 @@ window.CheeseCourier.SkinManager = class SkinManager {
           clears: Math.max(0, Number(parsed.stats.clears) || 0),
           bestStars: Math.max(0, Number(parsed.stats.bestStars) || 0),
           bestCrumbs: Math.max(0, Number(parsed.stats.bestCrumbs) || 0),
-          bestTimeMs: Math.max(0, Number(parsed.stats.bestTimeMs) || 0)
+          bestTimeMs: Math.max(0, Number(parsed.stats.bestTimeMs) || 0),
+          castleClears: Math.max(0, Number(parsed.stats.castleClears) || 0),
+          castleBestStars: Math.max(0, Number(parsed.stats.castleBestStars) || 0),
+          castleBestCrumbs: Math.max(0, Number(parsed.stats.castleBestCrumbs) || 0),
+          mutatorClears: Math.max(0, Number(parsed.stats.mutatorClears) || 0),
+          fragileClears: Math.max(0, Number(parsed.stats.fragileClears) || 0),
+          darkFogClears: Math.max(0, Number(parsed.stats.darkFogClears) || 0)
         };
       }
       if (Array.isArray(parsed.unlockedMouse)) {
@@ -406,7 +529,7 @@ window.CheeseCourier.SkinManager = class SkinManager {
   /**
    * 兼容已有历史通关最佳成绩的老玩家：首次加载自动补发对应皮肤
    */
-  syncFromPersonalBest(pb) {
+  syncFromPersonalBest(pb, levelId = null) {
     if (!pb) return [];
     const s = this.state.stats;
     s.clears = Math.max(s.clears, 1);
@@ -416,6 +539,12 @@ window.CheeseCourier.SkinManager = class SkinManager {
     if (ms > 0) {
       s.bestTimeMs = s.bestTimeMs > 0 ? Math.min(s.bestTimeMs, ms) : ms;
     }
+    const lid = levelId || pb.level_id;
+    if (lid === 'level2') {
+      s.castleClears = Math.max(s.castleClears, 1);
+      s.castleBestStars = Math.max(s.castleBestStars, Number(pb.stars) || 0);
+      s.castleBestCrumbs = Math.max(s.castleBestCrumbs, Number(pb.crumbs) || 0);
+    }
     const newly = this._recomputeUnlocks(false);
     this._save();
     return newly;
@@ -424,13 +553,24 @@ window.CheeseCourier.SkinManager = class SkinManager {
   /**
    * 本局通关结算后调用：更新累计统计并返回本次新解锁的所有皮肤列表
    */
-  recordVictory({ stars, elapsed, crumbs }) {
+  recordVictory({ levelId = 'level1', stars, elapsed, crumbs, mutators = null }) {
     const s = this.state.stats;
     s.clears += 1;
     s.bestStars = Math.max(s.bestStars, Number(stars) || 0);
     s.bestCrumbs = Math.max(s.bestCrumbs, Number(crumbs) || 0);
     const ms = Math.round(Math.max(1000, (Number(elapsed) || 0) * 1000));
     s.bestTimeMs = s.bestTimeMs > 0 ? Math.min(s.bestTimeMs, ms) : ms;
+
+    if (levelId === 'level2') {
+      s.castleClears += 1;
+      s.castleBestStars = Math.max(s.castleBestStars, Number(stars) || 0);
+      s.castleBestCrumbs = Math.max(s.castleBestCrumbs, Number(crumbs) || 0);
+    }
+    if (mutators && (mutators.fragile || mutators.darkFog)) {
+      s.mutatorClears += 1;
+      if (mutators.fragile) s.fragileClears += 1;
+      if (mutators.darkFog) s.darkFogClears += 1;
+    }
 
     const newly = this._recomputeUnlocks(true);
     this._save();
@@ -472,7 +612,11 @@ window.CheeseCourier.SkinManager = class SkinManager {
       return '已解锁 · 可随时装备';
     }
     const parts = [skin.unlockHint];
-    if (stats.clears > 0) {
+    if (skin.id === 'vampire_count' || skin.id === 'blue_vein') {
+      parts.push(`古堡通关：${stats.castleClears} 次`);
+    } else if (skin.id === 'castle_knight' || skin.id === 'crimson_wine') {
+      parts.push(`古堡最高：${stats.castleBestStars}★ / 🍗${stats.castleBestCrumbs} · 词条通关：${stats.mutatorClears} 次`);
+    } else if (stats.clears > 0) {
       const bestSec = stats.bestTimeMs > 0 ? `${(stats.bestTimeMs / 1000).toFixed(1)}s` : '--';
       parts.push(`当前最高：${stats.bestStars}★ / ${bestSec} / 🍞${stats.bestCrumbs}`);
     }

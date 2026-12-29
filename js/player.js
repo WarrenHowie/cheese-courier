@@ -21,6 +21,7 @@ window.CheeseCourier.Player = class Player {
     this.collisionRadius = 0.48; // 完整包住奶酪轮、小鼠身体与耳朵/尾根，杜绝贴墙穿模
     this.totalHeight = 1.48;
     this.maxIntegrity = 3;
+    this.fragileMode = false;
 
     // 物理状态
     this.pos = new THREE.Vector3();
@@ -220,6 +221,15 @@ window.CheeseCourier.Player = class Player {
     }
     this.syncCheeseVisuals();
     this._syncTransforms(0, 0);
+  }
+
+  setFragileMode(enabled) {
+    this.fragileMode = !!enabled;
+    this.maxIntegrity = this.fragileMode ? 1 : 3;
+    if (this.integrity > this.maxIntegrity || this.integrity <= 0) {
+      this.integrity = this.maxIntegrity;
+    }
+    this.syncCheeseVisuals();
   }
 
   requestJump() {
@@ -455,26 +465,35 @@ window.CheeseCourier.Player = class Player {
       moveZ /= moveLen;
     }
 
-    // 2. Shift / 触控加速键 短暂加速逻辑
+    // 2. Shift / 触控加速键 短暂加速逻辑（脆皮极限模式：回能 +80%、耗能 -25%、冷却大幅缩短！）
+    const boostDrain = this.fragileMode ? 33 : 44;
+    const boostRegen = this.fragileMode ? 43 : 24;
+    const boostCd = this.fragileMode ? 0.42 : 0.72;
     const wantsBoost = (input.boost || input.touchBoost) && hasMoveInput && this.boostCooldown <= 0 && this.boostEnergy > 8;
     if (wantsBoost) {
       if (!this.isBoosting) audio.playBoost();
       this.isBoosting = true;
-      this.boostEnergy = Math.max(0, this.boostEnergy - 44 * dt);
+      this.boostEnergy = Math.max(0, this.boostEnergy - boostDrain * dt);
       if (this.boostEnergy <= 1) {
         this.isBoosting = false;
-        this.boostCooldown = 0.72;
+        this.boostCooldown = boostCd;
       }
     } else {
       this.isBoosting = false;
-      this.boostEnergy = Math.min(100, this.boostEnergy + 24 * dt);
+      this.boostEnergy = Math.min(100, this.boostEnergy + boostRegen * dt);
     }
 
-    // 3. 自然惯性滚动加速度与转向朝向平滑插值（支持摇杆轻推慢滚微调，键盘始终满速 1.0）
+    // 3. 自然惯性滚动加速度与转向朝向平滑插值（脆皮极限模式赋予更迅猛的极限极速与提速！）
     const speedScale = this.isBoosting ? 1 : (0.35 + 0.65 * inputMag);
     const accelScale = this.isBoosting ? 1 : (0.55 + 0.45 * inputMag);
-    const maxSpeed = (this.isBoosting ? 10.2 : 6.9) * speedScale;
-    const accel = (this.grounded ? (this.isBoosting ? 24.5 : 17.5) : 9.2) * accelScale;
+    const topBoostSpd = this.fragileMode ? 11.4 : 10.2;
+    const topBaseSpd = this.fragileMode ? 7.6 : 6.9;
+    const maxSpeed = (this.isBoosting ? topBoostSpd : topBaseSpd) * speedScale;
+    const groundAccel = this.fragileMode
+      ? (this.isBoosting ? 27.5 : 19.8)
+      : (this.isBoosting ? 24.5 : 17.5);
+    const airAccel = this.fragileMode ? 10.2 : 9.2;
+    const accel = (this.grounded ? groundAccel : airAccel) * accelScale;
     const slopeBonus = (this.currentSurface && this.currentSurface.kind === 'rampZ') ? 2.5 : 0;
 
     let steerDelta = 0;

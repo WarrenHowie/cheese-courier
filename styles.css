@@ -1198,11 +1198,11 @@ body.compact-landscape .checklist {
 }
 
 .title-bottom-dock {
-  width: min(94%, 560px);
+  width: min(95%, 648px);
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
   pointer-events: auto;
 }
 
@@ -2615,4 +2615,125 @@ body.compact-landscape .ghost-mode-pill {
 body.compact-landscape .lb-ghost-btn {
   padding: 3px 6px;
   font-size: 10.5px;
+}
+
+/* =========================================================
+ * 玩法挑战词条（脆皮极限 / 迷雾极暗）大厅开关、HUD 徽章与结算标记
+ * ========================================================= */
+.title-controls-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.mutator-bar {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 4px;
+  border-radius: 999px;
+  background: rgba(18, 16, 26, 0.80);
+  border: 1.5px solid rgba(255, 218, 140, 0.24);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.32);
+}
+
+.mutator-pill {
+  border: 1px solid transparent;
+  border-radius: 999px;
+  padding: 6px 11px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #cbbca3;
+  background: transparent;
+  cursor: pointer;
+  touch-action: manipulation;
+  white-space: nowrap;
+  transition: background 0.16s ease, color 0.16s ease, border-color 0.16s ease, transform 0.1s ease, box-shadow 0.16s ease;
+}
+
+.mutator-pill:hover {
+  color: #fff6e0;
+  background: rgba(255, 244, 218, 0.08);
+}
+
+.mutator-pill:active {
+  transform: scale(0.95);
+}
+
+.mutator-pill.active.mut-fragile {
+  color: #fff5f5;
+  background: linear-gradient(135deg, #e11d48 0%, #f97316 100%);
+  border-color: rgba(255, 214, 170, 0.6);
+  box-shadow: 0 4px 14px rgba(244, 63, 94, 0.45);
+}
+
+.mutator-pill.active.mut-darkfog {
+  color: #eef2ff;
+  background: linear-gradient(135deg, #4338ca 0%, #7c3aed 100%);
+  border-color: rgba(196, 181, 253, 0.62);
+  box-shadow: 0 4px 14px rgba(124, 58, 237, 0.48);
+}
+
+.hud-mutator-badges {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+  padding-bottom: 5px;
+  border-bottom: 1px solid rgba(255, 224, 165, 0.14);
+}
+
+.hud-mut-tag {
+  font-size: 10.5px;
+  font-weight: 800;
+  padding: 2px 7px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.hud-mut-tag.fragile {
+  color: #ffe4e6;
+  background: rgba(225, 29, 72, 0.32);
+  border: 1px solid rgba(251, 113, 133, 0.55);
+}
+
+.hud-mut-tag.darkfog {
+  color: #e0e7ff;
+  background: rgba(99, 102, 241, 0.30);
+  border: 1px solid rgba(165, 180, 252, 0.55);
+}
+
+.vic-mutator-status {
+  margin-top: 6px;
+  display: inline-block;
+  padding: 4px 12px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 800;
+  color: #fde68a;
+  background: linear-gradient(135deg, rgba(190, 24, 93, 0.28) 0%, rgba(109, 40, 217, 0.28) 100%);
+  border: 1px solid rgba(244, 114, 182, 0.48);
+}
+
+body.compact-landscape .title-controls-row {
+  gap: 6px;
+  flex-wrap: nowrap;
+}
+
+body.compact-landscape .mutator-bar {
+  padding: 2px 3px;
+  gap: 4px;
+}
+
+body.compact-landscape .mutator-pill {
+  padding: 5px 9px;
+  font-size: 11px;
+}
+
+body.compact-landscape .hud-mut-tag {
+  font-size: 9.5px;
+  padding: 1px 6px;
 }

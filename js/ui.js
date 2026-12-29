@@ -47,6 +47,10 @@ window.CheeseCourier.UIManager = class UIManager {
     this.elHudGhostName = document.getElementById('hud-ghost-name');
     this.elHudGhostDelta = document.getElementById('hud-ghost-delta');
     this.elVicGhostStatus = document.getElementById('vic-ghost-status');
+    this.btnMutFragile = document.getElementById('btn-mut-fragile');
+    this.btnMutDarkFog = document.getElementById('btn-mut-darkfog');
+    this.elHudMutatorBadges = document.getElementById('hud-mutator-badges');
+    this.elVicMutatorStatus = document.getElementById('vic-mutator-status');
     this.lastGhostDeltaText = '';
     this.lastGhostDeltaClass = '';
     this.lastGhostNameText = '';
@@ -158,6 +162,16 @@ window.CheeseCourier.UIManager = class UIManager {
     if (this.btnGhostToggle) {
       this.btnGhostToggle.addEventListener('click', () => {
         if (this.cb.onToggleGhostMode) this.cb.onToggleGhostMode();
+      });
+    }
+    if (this.btnMutFragile) {
+      this.btnMutFragile.addEventListener('click', () => {
+        if (this.cb.onToggleMutator) this.cb.onToggleMutator('fragile');
+      });
+    }
+    if (this.btnMutDarkFog) {
+      this.btnMutDarkFog.addEventListener('click', () => {
+        if (this.cb.onToggleMutator) this.cb.onToggleMutator('darkFog');
       });
     }
 
@@ -659,6 +673,46 @@ window.CheeseCourier.UIManager = class UIManager {
     this.elVicGhostStatus.className = `vic-ghost-status${tone ? ` ${tone}` : ''}`;
   }
 
+  syncMutators(mutators) {
+    const m = mutators || { fragile: false, darkFog: false };
+    if (this.btnMutFragile) {
+      this.btnMutFragile.classList.toggle('active', !!m.fragile);
+      this.btnMutFragile.setAttribute('aria-pressed', String(!!m.fragile));
+    }
+    if (this.btnMutDarkFog) {
+      this.btnMutDarkFog.classList.toggle('active', !!m.darkFog);
+      this.btnMutDarkFog.setAttribute('aria-pressed', String(!!m.darkFog));
+    }
+    if (this.elHudMutatorBadges) {
+      const tags = [];
+      if (m.fragile) tags.push('<span class="hud-mut-tag fragile">💥 1血极限</span>');
+      if (m.darkFog) tags.push('<span class="hud-mut-tag darkfog">🌫 极暗迷雾</span>');
+      if (tags.length === 0) {
+        this.elHudMutatorBadges.classList.add('hidden');
+        this.elHudMutatorBadges.innerHTML = '';
+      } else {
+        this.elHudMutatorBadges.innerHTML = tags.join('');
+        this.elHudMutatorBadges.classList.remove('hidden');
+      }
+    }
+  }
+
+  setVictoryMutatorStatus(mutators) {
+    if (!this.elVicMutatorStatus) return;
+    const m = mutators || {};
+    const names = [];
+    if (m.fragile) names.push('💥 脆皮极限');
+    if (m.darkFog) names.push('🌫 迷雾极暗');
+    if (names.length === 0) {
+      this.elVicMutatorStatus.classList.add('hidden');
+      this.elVicMutatorStatus.textContent = '';
+      return;
+    }
+    const prefix = names.length === 2 ? '🔥 双词条地狱通关：' : '🔥 极限试炼通关：';
+    this.elVicMutatorStatus.textContent = `${prefix}${names.join(' + ')}`;
+    this.elVicMutatorStatus.classList.remove('hidden');
+  }
+
   syncGhostModePill({ mode, activeGhost, hasLocalPb, loadingCloud }) {
     if (!this.btnGhostToggle) return;
     this.btnGhostToggle.className = 'ghost-mode-pill';
@@ -946,7 +1000,7 @@ window.CheeseCourier.UIManager = class UIManager {
     this.showScreen('fail');
   }
 
-  showVictory({ stars, elapsed, crumbs, totalCrumbs, integrity, totalHits, maxIntegrity, rules, collectibleLabel = '面包屑', hasNextLevel = false }) {
+  showVictory({ stars, elapsed, crumbs, totalCrumbs, integrity, totalHits, maxIntegrity, rules, collectibleLabel = '面包屑', hasNextLevel = false, fragileMode = false }) {
     const starsEl = document.getElementById('victory-stars');
     starsEl.innerHTML = '';
     for (let i = 1; i <= 3; i++) {
@@ -966,12 +1020,17 @@ window.CheeseCourier.UIManager = class UIManager {
 
     const checkTime = elapsed <= rules.fastTime;
     const checkCrumbs = crumbs >= rules.minCrumbsThreeStar;
-    const checkIntact = integrity >= rules.minIntegrityThreeStar;
+    const checkIntact = fragileMode
+      ? (totalHits === 0 && integrity >= 1)
+      : (integrity >= rules.minIntegrityThreeStar);
+    const intactDesc = fragileMode
+      ? '完好奶酪（脆皮极限全程 0 失误无伤）'
+      : `完好奶酪（整局真实完整度 ≥ ${rules.minIntegrityThreeStar} 格）`;
 
     document.getElementById('vic-checklist').innerHTML = `
       <li class="${checkTime ? 'ok' : ''}">${checkTime ? '✓' : '○'} 快速送达（≤ ${rules.fastTime} 秒）</li>
       <li class="${checkCrumbs ? 'ok' : ''}">${checkCrumbs ? '✓' : '○'} 沿途觅食（${collectibleLabel} ≥ ${rules.minCrumbsThreeStar} 份）</li>
-      <li class="${checkIntact ? 'ok' : ''}">${checkIntact ? '✓' : '○'} 完好奶酪（整局真实完整度 ≥ ${rules.minIntegrityThreeStar} 格）</li>
+      <li class="${checkIntact ? 'ok' : ''}">${checkIntact ? '✓' : '○'} ${intactDesc}</li>
     `;
 
     if (this.btnVictoryNext) {
