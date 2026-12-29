@@ -42,6 +42,14 @@ window.CheeseCourier.UIManager = class UIManager {
     this.btnLevel2 = document.getElementById('btn-level-2');
     this.elTitlePlayerName = document.getElementById('title-player-name');
     this.elTitleBestBar = document.getElementById('title-best-bar');
+    this.btnGhostToggle = document.getElementById('btn-ghost-toggle');
+    this.elHudGhostRow = document.getElementById('hud-ghost-row');
+    this.elHudGhostName = document.getElementById('hud-ghost-name');
+    this.elHudGhostDelta = document.getElementById('hud-ghost-delta');
+    this.elVicGhostStatus = document.getElementById('vic-ghost-status');
+    this.lastGhostDeltaText = '';
+    this.lastGhostDeltaClass = '';
+    this.lastGhostNameText = '';
 
     this.modalLeaderboard = document.getElementById('modal-leaderboard');
     this.tabLbLevel1 = document.getElementById('tab-lb-level1');
@@ -145,6 +153,11 @@ window.CheeseCourier.UIManager = class UIManager {
     if (this.btnLevel2) {
       this.btnLevel2.addEventListener('click', () => {
         if (this.cb.onSelectLevel) this.cb.onSelectLevel('level2');
+      });
+    }
+    if (this.btnGhostToggle) {
+      this.btnGhostToggle.addEventListener('click', () => {
+        if (this.cb.onToggleGhostMode) this.cb.onToggleGhostMode();
       });
     }
 
@@ -607,6 +620,24 @@ window.CheeseCourier.UIManager = class UIManager {
       row.appendChild(nameCol);
       row.appendChild(starsEl);
       row.appendChild(metricsEl);
+
+      const canRaceGhost = !!(item.has_ghost || (isMe && item.has_local_ghost));
+      if (canRaceGhost && this.cb.onRaceLeaderboardGhost) {
+        const ghostBtn = document.createElement('button');
+        ghostBtn.type = 'button';
+        ghostBtn.className = `lb-ghost-btn${isMe ? ' is-pb' : ''}`;
+        ghostBtn.textContent = '👻 追影';
+        ghostBtn.title = isMe ? '挑战我自己的最佳影子' : `挑战「${item.player_name || '玩家'}」的影子`;
+        ghostBtn.addEventListener('click', () => {
+          this.cb.onRaceLeaderboardGhost(levelId, item, isMe);
+        });
+        row.appendChild(ghostBtn);
+      } else {
+        const ph = document.createElement('span');
+        ph.className = 'lb-ghost-placeholder';
+        row.appendChild(ph);
+      }
+
       this.elLbList.appendChild(row);
     });
   }
@@ -614,6 +645,124 @@ window.CheeseCourier.UIManager = class UIManager {
   setVictoryRankStatus(text) {
     if (this.elVicRankStatus) {
       this.elVicRankStatus.textContent = text;
+    }
+  }
+
+  setVictoryGhostStatus(text, tone = '') {
+    if (!this.elVicGhostStatus) return;
+    if (!text) {
+      this.elVicGhostStatus.className = 'vic-ghost-status hidden';
+      this.elVicGhostStatus.textContent = '';
+      return;
+    }
+    this.elVicGhostStatus.textContent = text;
+    this.elVicGhostStatus.className = `vic-ghost-status${tone ? ` ${tone}` : ''}`;
+  }
+
+  syncGhostModePill({ mode, activeGhost, hasLocalPb, loadingCloud }) {
+    if (!this.btnGhostToggle) return;
+    this.btnGhostToggle.className = 'ghost-mode-pill';
+
+    if (mode === 'off') {
+      this.btnGhostToggle.classList.add('mode-off');
+      this.btnGhostToggle.textContent = '👻 影子：已关闭';
+      return;
+    }
+
+    if (mode === 'rival' && activeGhost) {
+      this.btnGhostToggle.classList.add('mode-rival');
+      const sec = (activeGhost.elapsedMs / 1000).toFixed(1);
+      this.btnGhostToggle.textContent = `🎯 追影·${activeGhost.playerName} ${sec}s`;
+      return;
+    }
+
+    if (mode === 'wr') {
+      if (activeGhost && activeGhost.source === 'wr') {
+        this.btnGhostToggle.classList.add('mode-wr');
+        const sec = (activeGhost.elapsedMs / 1000).toFixed(1);
+        this.btnGhostToggle.textContent = `👑 榜首影子·${activeGhost.playerName} ${sec}s`;
+      } else if (activeGhost && activeGhost.source === 'pb') {
+        const sec = (activeGhost.elapsedMs / 1000).toFixed(1);
+        this.btnGhostToggle.textContent = `👻 我的影子 ${sec}s`;
+      } else if (loadingCloud) {
+        this.btnGhostToggle.classList.add('mode-wr');
+        this.btnGhostToggle.textContent = '👑 榜首影子·读取中…';
+      } else if (activeGhost && activeGhost.source === 'pacer') {
+        this.btnGhostToggle.classList.add('mode-pacer');
+        const sec = (activeGhost.elapsedMs / 1000).toFixed(1);
+        this.btnGhostToggle.textContent = `⭐ 3星领跑鼠 ${sec}s`;
+      } else {
+        this.btnGhostToggle.textContent = '👻 影子竞速·首通生成';
+      }
+      return;
+    }
+
+    if (mode === 'pacer') {
+      this.btnGhostToggle.classList.add('mode-pacer');
+      const sec = activeGhost ? (activeGhost.elapsedMs / 1000).toFixed(1) : '54.0';
+      this.btnGhostToggle.textContent = `⭐ 3星领跑鼠 ${sec}s`;
+      return;
+    }
+
+    // mode === 'pb'
+    if (activeGhost && activeGhost.source === 'pb') {
+      const sec = (activeGhost.elapsedMs / 1000).toFixed(1);
+      this.btnGhostToggle.textContent = `👻 我的影子 ${sec}s`;
+    } else if (hasLocalPb) {
+      this.btnGhostToggle.textContent = '👻 我的影子·就绪';
+    } else {
+      this.btnGhostToggle.textContent = '👻 我的影子·待首通';
+    }
+  }
+
+  updateGhostHud(info) {
+    if (!this.elHudGhostRow) return;
+    if (!info) {
+      if (!this.elHudGhostRow.classList.contains('hidden')) {
+        this.elHudGhostRow.classList.add('hidden');
+      }
+      this.lastGhostDeltaText = '';
+      this.lastGhostNameText = '';
+      return;
+    }
+
+    if (this.elHudGhostRow.classList.contains('hidden')) {
+      this.elHudGhostRow.classList.remove('hidden');
+    }
+    this.elHudGhostRow.classList.toggle('source-wr', info.source === 'wr');
+    this.elHudGhostRow.classList.toggle('source-rival', info.source === 'rival');
+    this.elHudGhostRow.classList.toggle('source-pacer', info.source === 'pacer');
+
+    const icon = info.source === 'wr' ? '👑' : (info.source === 'rival' ? '🎯' : (info.source === 'pacer' ? '⭐' : '👻'));
+    const shortName = info.source === 'pb' ? '我的影子' : (info.playerName || '影子');
+    const nameText = `${icon} ${shortName}`;
+    if (nameText !== this.lastGhostNameText) {
+      this.elHudGhostName.textContent = nameText;
+      this.lastGhostNameText = nameText;
+    }
+
+    let deltaText = '±0.0s';
+    let deltaClass = 'hud-val hud-ghost-delta';
+    if (info.ghostFinished) {
+      deltaText = `已过线 (${info.targetSec.toFixed(1)}s)`;
+      deltaClass = 'hud-val hud-ghost-delta behind';
+    } else if (typeof info.deltaSec === 'number') {
+      if (info.deltaSec <= -0.05) {
+        deltaText = `-${Math.abs(info.deltaSec).toFixed(1)}s 领先`;
+        deltaClass = 'hud-val hud-ghost-delta ahead';
+      } else if (info.deltaSec >= 0.05) {
+        deltaText = `+${info.deltaSec.toFixed(1)}s 落后`;
+        deltaClass = 'hud-val hud-ghost-delta behind';
+      }
+    }
+
+    if (deltaText !== this.lastGhostDeltaText) {
+      this.elHudGhostDelta.textContent = deltaText;
+      this.lastGhostDeltaText = deltaText;
+    }
+    if (deltaClass !== this.lastGhostDeltaClass) {
+      this.elHudGhostDelta.className = deltaClass;
+      this.lastGhostDeltaClass = deltaClass;
     }
   }
 

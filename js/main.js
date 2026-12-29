@@ -127,9 +127,19 @@ window.CheeseCourier.GameApp = class GameApp {
     };
     this.lastNewlyUnlockedSkins = [];
 
+    // 影子竞速状态（支持全服榜首 / 我的最佳 / 排行榜指定好友追影 / 关闭）
+    this.ghostMode = 'wr'; // 初始化后从 GhostManager 读取用户偏好
+    this.cloudTopGhostCache = {}; // { level1: GhostRecord | null, level2: GhostRecord | null }
+    this.pacerGhostCache = {}; // { level1: GhostRecord, level2: GhostRecord }
+    this.cloudGhostLoading = {};
+    this.rivalGhost = null; // 排行榜点击「追影」时锁定的好友幽灵
+    this.runGhostSnapshot = null; // 当前局实际陪跑的幽灵快照（用于通关对比）
+    this.lastRecordedGhost = null; // 本局通关瞬间定格的录制轨迹
+
     this._initRenderer();
     this._initWorld();
     this._initUI();
+    this.ghostMode = this.ghost ? this.ghost.getSavedMode() : 'wr';
     this.ui.setTouchMode(this.isTouchMode);
     this._resizeViewport();
     this._bindInputs();
@@ -144,6 +154,7 @@ window.CheeseCourier.GameApp = class GameApp {
     this.audio.setTheme(this.level.theme || 'kitchen');
     this.audio.setBgmMode('title');
     this._syncHud();
+    this._refreshGhostForCurrentLevel(true);
 
     window.__CHEESE_GAME__ = this;
 
@@ -441,6 +452,7 @@ window.CheeseCourier.GameApp = class GameApp {
     this.effects.initGoalStars(this.level.goal);
     this.player = new window.CheeseCourier.Player(this.scene, this.level);
     this.obstacles = new window.CheeseCourier.ObstacleManager(this.scene, this.level, perfOpts);
+    this.ghost = new window.CheeseCourier.GhostManager(this.scene, this.level, perfOpts);
 
     const eq = this.skins.getEquipped();
     this.wardrobe.previewMouseId = eq.mouse.id;
@@ -489,6 +501,13 @@ window.CheeseCourier.GameApp = class GameApp {
       this.leaderboard.getPersonalBest(this.level.id),
       this.level
     );
+    if (this.rivalGhost && this.rivalGhost.levelId !== this.level.id) {
+      this.rivalGhost = null;
+      if (this.ghostMode === 'rival') {
+        this.ghostMode = this.ghost ? this.ghost.getSavedMode() : 'wr';
+      }
+    }
+    this._refreshGhostForCurrentLevel(true);
 
     if (autoStart) {
       this.startNewRun();
@@ -531,7 +550,9 @@ window.CheeseCourier.GameApp = class GameApp {
       onPreviewCamera: (cmd) => this.handlePreviewCamera(cmd),
       onSelectLevel: (levelId) => this.switchLevel(levelId, false),
       onNextLevel: () => this.switchLevel('level2', true),
-      onSelectLeaderboardLevel: (levelId) => this.selectLeaderboardLevel(levelId)
+      onSelectLeaderboardLevel: (levelId) => this.selectLeaderboardLevel(levelId),
+      onToggleGhostMode: () => this.cycleGhostMode(),
+      onRaceLeaderboardGhost: (levelId, entry, isMe) => this.raceLeaderboardGhost(levelId, entry, isMe)
     });
     this.ui.syncMute(this.audio.muted);
     this.ui.setReducedMotion(this.reducedMotion);
@@ -576,9 +597,14 @@ window.CheeseCourier.GameApp = class GameApp {
     const lid = this.leaderboardLevelId || this.level.id;
     this.ui.setLeaderboardLoading();
     const res = await this.leaderboard.fetchLeaderboard(lid, 30);
+    const hasLocalPb = !!(this.ghost && this.ghost.getLocalGhost(lid));
+    const entries = (res.entries || []).map((row) => ({
+      ...row,
+      has_local_ghost: hasLocalPb && row.client_id === this.leaderboard.clientId
+    }));
     this.ui.renderLeaderboard({
       mode: res.mode,
-      entries: res.entries,
+      entries,
       myClientId: this.leaderboard.clientId,
       error: res.error,
       rejectionKind: res.rejectionKind || this.leaderboard.lastRejectionKind,
@@ -587,11 +613,137 @@ window.CheeseCourier.GameApp = class GameApp {
     });
   }
 
+  _getPacerGhost(levelId) {
+    if (!this.ghost) return null;
+    if (!this.pacerGhostCache[levelId]) {
+      const lvl = (window.CheeseCourier.LEVELS && window.CheeseCourier.LEVELS[levelId]) || this.level;
+      this.pacerGhostCache[levelId] = this.ghost.buildPacerGhost(lvl);
+    }
+    return this.pacerGhostCache[levelId] || null;
+  }
+
+  _resolveGhostForCurrentLevel() {
+    if (!this.ghost) return null;
+    const lid = this.level.id;
+    const localPb = this.ghost.getLocalGhost(lid);
+    if (this.ghostMode === 'off') return null;
+    if (this.ghostMode === 'rival' && this.rivalGhost && this.rivalGhost.levelId === lid) {
+      return this.rivalGhost;
+    }
+    if (this.ghostMode === 'pacer') {
+      return this._getPacerGhost(lid);
+    }
+    if (this.ghostMode === 'pb') {
+      return localPb;
+    }
+    // 默认 'wr'：优先全服榜首 -> 回退自己的本机最佳 -> 若都暂无则自动派发「3星领跑鼠」
+    const cloudTop = this.cloudTopGhostCache[lid] || null;
+    if (cloudTop) return cloudTop;
+    if (localPb) return localPb;
+    return this._getPacerGhost(lid);
+  }
+
+  _syncGhostPillUI() {
+    if (!this.ui || !this.ghost) return;
+    const lid = this.level.id;
+    this.ui.syncGhostModePill({
+      mode: this.ghostMode,
+      activeGhost: this._resolveGhostForCurrentLevel(),
+      hasLocalPb: !!this.ghost.getLocalGhost(lid),
+      loadingCloud: !!this.cloudGhostLoading[lid]
+    });
+  }
+
+  async _refreshGhostForCurrentLevel(allowFetch = true) {
+    if (!this.ghost) return;
+    const lid = this.level.id;
+    this._syncGhostPillUI();
+
+    if (!allowFetch || !this.leaderboard.isOnlineEnabled()) return;
+    if (Object.prototype.hasOwnProperty.call(this.cloudTopGhostCache, lid)) return;
+    if (this.cloudGhostLoading[lid]) return;
+
+    this.cloudGhostLoading[lid] = true;
+    this._syncGhostPillUI();
+    try {
+      const raw = await this.leaderboard.fetchTopGhost(lid);
+      const norm = raw ? this.ghost.normalizeGhost(raw, lid, 'wr') : null;
+      this.cloudTopGhostCache[lid] = norm;
+    } catch (_) {
+      this.cloudTopGhostCache[lid] = null;
+    } finally {
+      this.cloudGhostLoading[lid] = false;
+      if (this.level && this.level.id === lid) {
+        this._syncGhostPillUI();
+      }
+    }
+  }
+
+  cycleGhostMode() {
+    if (!this.ghost) return;
+    this.audio.unlock();
+    if (this.ghostMode === 'rival') {
+      this.rivalGhost = null;
+      this.ghostMode = 'wr';
+    } else if (this.ghostMode === 'wr') {
+      this.ghostMode = 'pb';
+    } else if (this.ghostMode === 'pb') {
+      this.ghostMode = 'pacer';
+    } else if (this.ghostMode === 'pacer') {
+      this.ghostMode = 'off';
+    } else {
+      this.ghostMode = 'wr';
+    }
+    this.ghost.setSavedMode(this.ghostMode);
+    this._refreshGhostForCurrentLevel(true);
+  }
+
+  async raceLeaderboardGhost(levelId, entry, isMe) {
+    if (!entry) return;
+    this.audio.unlock();
+    let ghostData = null;
+
+    if (isMe && this.ghost) {
+      const local = this.ghost.getLocalGhost(levelId);
+      if (local) {
+        ghostData = { ...local, source: 'pb' };
+      }
+    }
+    if (!ghostData && entry.client_id) {
+      const raw = await this.leaderboard.fetchGhostByClient(levelId, entry.client_id);
+      if (raw && this.ghost) {
+        ghostData = this.ghost.normalizeGhost(raw, levelId, isMe ? 'pb' : 'rival');
+      }
+    }
+    if (!ghostData) {
+      this.ui.showToast(`ghost_miss_${Date.now()}`, '暂无幽灵轨迹', '该玩家暂未上传影子轨迹，可先挑战全服榜首或自己最佳！', 3.0);
+      return;
+    }
+
+    if (isMe) {
+      this.rivalGhost = null;
+      this.ghostMode = 'pb';
+      this.ghost.setSavedMode('pb');
+    } else {
+      this.rivalGhost = { ...ghostData, source: 'rival' };
+      this.ghostMode = 'rival';
+    }
+
+    this.ui.closeSubModals();
+    if (this.level.id !== levelId) {
+      this.switchLevel(levelId, true);
+    } else {
+      this.startNewRun();
+    }
+  }
+
   async savePlayerName(rawName) {
     const cleanName = this.leaderboard.setPlayerName(rawName);
+    if (this.ghost) this.ghost.updateLocalGhostPlayerName(cleanName);
     const lid = this.leaderboardLevelId || this.level.id;
     const lbLevel = window.CheeseCourier.LEVELS[lid] || this.level;
     this.ui.syncPlayerProfile(cleanName, this.leaderboard.getPersonalBest(lid), lbLevel);
+    this._syncGhostPillUI();
     await this.leaderboard.syncRenamedPlayer(null);
     if (!this.ui.modalLeaderboard.classList.contains('hidden')) {
       await this.refreshLeaderboard();
@@ -773,6 +925,11 @@ window.CheeseCourier.GameApp = class GameApp {
     this.player.resetTo(this.level.spawn, false);
     this.player.invulnTimer = 0;
     this.player.root.visible = true;
+    if (this.ghost) {
+      this.ghost.stopRecording();
+      this.ghost.setVisible(false);
+    }
+    this.ui.updateGhostHud(null);
     this.state = 'start';
     this.ui.syncSkinsBadge(this.skins.hasUnseen());
     this.ui.syncLevelMeta(this.level);
@@ -781,6 +938,7 @@ window.CheeseCourier.GameApp = class GameApp {
       this.leaderboard.getPersonalBest(this.level.id),
       this.level
     );
+    this._syncGhostPillUI();
     this.ui.showScreen('start');
   }
 
@@ -1373,6 +1531,28 @@ window.CheeseCourier.GameApp = class GameApp {
     this.obstacles.resetAll();
     this.player.resetTo(this.level.spawn, false);
 
+    // 启动影子竞速回放与本局后台轨迹录制
+    this.lastRecordedGhost = null;
+    const chosenGhost = this._resolveGhostForCurrentLevel();
+    this.runGhostSnapshot = chosenGhost ? {
+      source: chosenGhost.source,
+      playerName: chosenGhost.playerName,
+      elapsedMs: chosenGhost.elapsedMs,
+      stars: chosenGhost.stars
+    } : null;
+    if (this.ghost) {
+      this.ghost.setActiveGhost(chosenGhost);
+      this.ghost.setVisible(!!chosenGhost);
+      this.ghost.startRecording(this.player);
+    }
+    this.ui.updateGhostHud(chosenGhost ? {
+      source: chosenGhost.source,
+      playerName: chosenGhost.playerName,
+      targetSec: chosenGhost.elapsedMs / 1000,
+      deltaSec: 0,
+      ghostFinished: false
+    } : null);
+
     this.camYaw = this.player.yaw;
     this.camPitch = 0.21;
     this.camDist = this._getDefaultCamDist();
@@ -1386,14 +1566,31 @@ window.CheeseCourier.GameApp = class GameApp {
     this.audio.setBgmMode('playing');
     this.ui.showScreen('playing');
     const isCastle = this.level.id === 'level2';
-    const startHint = isCastle
+    let toastTitle = isCastle ? '⛈️ 闯入雷雨古堡！' : '🧀 开始配送！';
+    let startHint = isCastle
       ? (this.isTouchMode
         ? '窗外暴雨雷鸣！躲开喷口与吊灯，踩上魔法银盘飞跃断桥！'
         : '窗外暴雨雷鸣！WASD 移动 · 收集 6 种古堡珍馐 · 踩上魔法银盘飞跃断桥！')
       : (this.isTouchMode
         ? '左手摇杆随视角移动 · 单指滑屏 360° 转视角 · 右下键跳跃与加速'
         : 'WASD/方向键 随视角移动 · 鼠标拖拽或 Q/E 360°转视角 · 空格跳跃');
-    this.ui.showToast('tut_start', isCastle ? '⛈️ 闯入雷雨古堡！' : '🧀 开始配送！', startHint, 4.6);
+    if (chosenGhost) {
+      const gSec = (chosenGhost.elapsedMs / 1000).toFixed(1);
+      if (chosenGhost.source === 'rival') {
+        toastTitle = `🎯 追影挑战 · ${chosenGhost.playerName}`;
+        startHint = `紧跟紫光幽灵！目标用时 ${gSec} 秒，跑在它前面就能刷新差距！`;
+      } else if (chosenGhost.source === 'wr') {
+        toastTitle = `👑 挑战全服榜首 · ${chosenGhost.playerName}`;
+        startHint = `金色皇冠幽灵已出发（${gSec} 秒）！看清它的路线全力冲刺！`;
+      } else if (chosenGhost.source === 'pacer') {
+        toastTitle = `⭐ 3星配速领跑已出发`;
+        startHint = `翠绿幽灵按 ${gSec} 秒 3 星节奏领跑！紧跟或超越它就能轻松拿 3 星！`;
+      } else {
+        toastTitle = `👻 影子竞速 · 突破自我`;
+        startHint = `冰蓝幽灵是你的本关最佳（${gSec} 秒），跑赢过去的自己！`;
+      }
+    }
+    this.ui.showToast('tut_start', toastTitle, startHint, 4.4);
     this._syncHud();
   }
 
@@ -1448,6 +1645,20 @@ window.CheeseCourier.GameApp = class GameApp {
 
   _triggerVictory() {
     if (this.state !== 'playing') return;
+    // 在过线瞬间定格本局幽灵轨迹（确保不包含后续 1.55s 自动入洞演出）
+    if (this.ghost) {
+      const effectiveIntegrity = this._computeEffectiveIntegrity();
+      const stars = this._computeStars(effectiveIntegrity);
+      this.lastRecordedGhost = this.ghost.finalizeRecording({
+        elapsedSec: this.elapsed,
+        levelId: this.level.id,
+        clientId: this.leaderboard.clientId,
+        playerName: this.leaderboard.getPlayerName(),
+        stars,
+        crumbs: this.crumbsCollected,
+        player: this.player
+      });
+    }
     this.state = 'victory_cinematic';
     this._resetAllInputs();
     this.player.invulnTimer = 0;
@@ -1745,6 +1956,11 @@ window.CheeseCourier.GameApp = class GameApp {
         this._triggerFail(timeoutMsg, true);
       } else {
         const pRes = this.player.update(dt, this.input, this.camYaw, this.audio, this.effects, this.worldTime);
+        if (this.ghost) {
+          this.ghost.recordStep(this.elapsed, this.player);
+          const ghostHud = this.ghost.updatePlayback(this.elapsed, dt, this.worldTime, this.player.pos);
+          this.ui.updateGhostHud(ghostHud);
+        }
         this.ui.setBoostEffect(this.player.isBoosting);
         this.audio.setBgmDynamics({
           urgent: (this.level.timeLimit - this.elapsed) <= 25,
@@ -1827,6 +2043,7 @@ window.CheeseCourier.GameApp = class GameApp {
           collectibleLabel: this.level.collectibleLabel || '面包屑',
           hasNextLevel: this.level.id === 'level1' && !!(window.CheeseCourier.LEVELS && window.CheeseCourier.LEVELS.level2)
         });
+        this._handleVictoryGhost(this.elapsed);
         this._submitVictoryScore({
           stars,
           elapsed: this.elapsed,
@@ -1875,6 +2092,58 @@ window.CheeseCourier.GameApp = class GameApp {
         }
       }
     }
+  }
+
+  _handleVictoryGhost(elapsedSec) {
+    if (!this.ghost) return;
+    let savedLocal = false;
+    let replacedLocal = false;
+    const rec = this.lastRecordedGhost;
+    if (rec) {
+      const saveRes = this.ghost.saveLocalGhostIfBetter(
+        rec,
+        (a, b) => this.leaderboard.compareScores(a, b)
+      );
+      savedLocal = saveRes.saved;
+      replacedLocal = saveRes.replaced;
+    }
+
+    const snap = this.runGhostSnapshot;
+    if (snap) {
+      const targetSec = snap.elapsedMs / 1000;
+      const diff = elapsedSec - targetSec;
+      const who = snap.source === 'pb' ? '自己之前的最佳影子' : `「${snap.playerName}」的影子`;
+      const suffix = savedLocal ? ' · 已更新本关最佳影子' : '';
+      if (diff <= -0.05) {
+        this.ui.setVictoryGhostStatus(`👻 跑赢${who} ${Math.abs(diff).toFixed(1)} 秒！${suffix}`, 'beat');
+      } else if (diff >= 0.05) {
+        this.ui.setVictoryGhostStatus(`👻 距${who}仅差 ${diff.toFixed(1)} 秒${suffix}`, 'behind');
+      } else {
+        this.ui.setVictoryGhostStatus(`👻 与${who}几乎同时撞线！${suffix}`, 'beat');
+      }
+    } else if (savedLocal) {
+      this.ui.setVictoryGhostStatus(
+        replacedLocal
+          ? '👻 已刷新你的本关最佳影子！下局可同场竞速'
+          : '👻 已录制本关专属影子！下局起可与自己赛跑',
+        'beat'
+      );
+    } else {
+      this.ui.setVictoryGhostStatus('', '');
+    }
+
+    // 异步上传最佳幽灵到云端并刷新本关榜首缓存
+    if (rec) {
+      this.leaderboard.submitGhostReplay(rec).then((up) => {
+        if (up && up.synced && up.saved) {
+          delete this.cloudTopGhostCache[rec.levelId];
+          this._refreshGhostForCurrentLevel(true);
+        }
+      }).catch(() => {
+        // ignore background upload failure
+      });
+    }
+    this._syncGhostPillUI();
   }
 
   async _submitVictoryScore({ stars, elapsed, crumbs, integrity, totalHits }) {

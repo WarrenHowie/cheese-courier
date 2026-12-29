@@ -12,7 +12,9 @@ window.CheeseCourier.SUPABASE_CONFIG = {
   url: 'https://cmtlhwjnnqqumnjbwowt.supabase.co',
   anonKey: 'sb_publishable_CsChk72EREdIo3dM8Y4ucw_ZSzv699I',
   table: 'leaderboard_scores',
-  rpcSubmit: 'submit_score'
+  rpcSubmit: 'submit_score',
+  ghostTable: 'ghost_replays',
+  rpcSubmitGhost: 'submit_ghost_replay'
 };
 
 /**
@@ -324,14 +326,18 @@ window.CheeseCourier.LeaderboardService = class LeaderboardService {
       `&limit=${limit}`;
 
     try {
-      const res = await this._fetchWithTimeout(query, {
-        method: 'GET',
-        headers: {
-          apikey: cfg.anonKey,
-          Authorization: `Bearer ${cfg.anonKey}`,
-          Accept: 'application/json'
-        }
-      });
+      const ghostMetaUrl =
+        `${baseUrl}/rest/v1/${encodeURIComponent(cfg.ghostTable || 'ghost_replays')}` +
+        `?select=client_id&level_id=eq.${encodeURIComponent(levelId)}&limit=60`;
+      const headers = {
+        apikey: cfg.anonKey,
+        Authorization: `Bearer ${cfg.anonKey}`,
+        Accept: 'application/json'
+      };
+      const [res, ghostMetaRes] = await Promise.all([
+        this._fetchWithTimeout(query, { method: 'GET', headers }),
+        this._fetchWithTimeout(ghostMetaUrl, { method: 'GET', headers }, 5000).catch(() => null)
+      ]);
       if (!res.ok) {
         const body = await this._readErrorBody(res);
         const err = new Error(this._describeHttpStatus(res.status));
@@ -340,12 +346,28 @@ window.CheeseCourier.LeaderboardService = class LeaderboardService {
         throw err;
       }
       const data = await res.json();
+      const ghostClientIds = new Set();
+      if (ghostMetaRes && ghostMetaRes.ok) {
+        try {
+          const gRows = await ghostMetaRes.json();
+          if (Array.isArray(gRows)) {
+            for (let i = 0; i < gRows.length; i++) {
+              if (gRows[i] && gRows[i].client_id) ghostClientIds.add(gRows[i].client_id);
+            }
+          }
+        } catch (_) {
+          // ignore ghost metadata parse issues
+        }
+      }
+      const entries = Array.isArray(data)
+        ? data.map((row) => ({ ...row, has_ghost: ghostClientIds.has(row.client_id) }))
+        : [];
       this.lastRejectionKind = '';
       this.lastHttpStatus = 0;
       this.lastOnlineError = '';
       return {
         mode: 'online',
-        entries: Array.isArray(data) ? data : [],
+        entries,
         error: ''
       };
     } catch (err) {
@@ -500,5 +522,122 @@ window.CheeseCourier.LeaderboardService = class LeaderboardService {
       if (res.synced) anySynced = true;
     }
     return anySynced;
+  }
+
+  /**
+   * 拉取指定关卡的全服最高排名幽灵轨迹（按星级→用时→收集量排序取第 1 条）
+   */
+  async fetchTopGhost(levelId = 'level1') {
+    if (!this.isOnlineEnabled()) return null;
+    const cfg = window.CheeseCourier.SUPABASE_CONFIG;
+    const baseUrl = cfg.url.replace(/\/+$/, '');
+    const url =
+      `${baseUrl}/rest/v1/${encodeURIComponent(cfg.ghostTable || 'ghost_replays')}` +
+      `?select=level_id,client_id,player_name,stars,elapsed_ms,crumbs,frames_json` +
+      `&level_id=eq.${encodeURIComponent(levelId)}` +
+      `&order=stars.desc,elapsed_ms.asc,crumbs.desc,updated_at.asc&limit=1`;
+    try {
+      const res = await this._fetchWithTimeout(url, {
+        method: 'GET',
+        headers: {
+          apikey: cfg.anonKey,
+          Authorization: `Bearer ${cfg.anonKey}`,
+          Accept: 'application/json'
+        }
+      }, 6500);
+      if (!res.ok) return null;
+      const rows = await res.json();
+      return (Array.isArray(rows) && rows[0]) ? rows[0] : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /**
+   * 拉取排行榜指定玩家的幽灵轨迹（用于「追影」挑战好友）
+   */
+  async fetchGhostByClient(levelId = 'level1', clientId = '') {
+    if (!this.isOnlineEnabled() || !clientId) return null;
+    const cfg = window.CheeseCourier.SUPABASE_CONFIG;
+    const baseUrl = cfg.url.replace(/\/+$/, '');
+    const url =
+      `${baseUrl}/rest/v1/${encodeURIComponent(cfg.ghostTable || 'ghost_replays')}` +
+      `?select=level_id,client_id,player_name,stars,elapsed_ms,crumbs,frames_json` +
+      `&level_id=eq.${encodeURIComponent(levelId)}` +
+      `&client_id=eq.${encodeURIComponent(clientId)}` +
+      `&limit=1`;
+    try {
+      const res = await this._fetchWithTimeout(url, {
+        method: 'GET',
+        headers: {
+          apikey: cfg.anonKey,
+          Authorization: `Bearer ${cfg.anonKey}`,
+          Accept: 'application/json'
+        }
+      }, 6500);
+      if (!res.ok) return null;
+      const rows = await res.json();
+      return (Array.isArray(rows) && rows[0]) ? rows[0] : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /**
+   * 上传本局最佳幽灵轨迹到云端（与成绩边界同源校验，网络异常静默降级不影响本机 PB 幽灵）
+   */
+  async submitGhostReplay(ghostRecord) {
+    if (!this.isOnlineEnabled() || !ghostRecord || !Array.isArray(ghostRecord.frames)) {
+      return { synced: false, saved: false };
+    }
+    const framesJson = JSON.stringify(ghostRecord.frames);
+    if (framesJson.length < 24 || framesJson.length > 85000) {
+      return { synced: false, saved: false };
+    }
+
+    const check = this._validateServerBounds({
+      level_id: ghostRecord.levelId,
+      stars: ghostRecord.stars,
+      elapsed_ms: ghostRecord.elapsedMs,
+      crumbs: ghostRecord.crumbs,
+      effective_integrity: 3,
+      total_hits: 0
+    });
+    if (!check.valid) {
+      return { synced: false, saved: false };
+    }
+
+    const cfg = window.CheeseCourier.SUPABASE_CONFIG;
+    const baseUrl = cfg.url.replace(/\/+$/, '');
+    const rpcUrl = `${baseUrl}/rest/v1/rpc/${encodeURIComponent(cfg.rpcSubmitGhost || 'submit_ghost_replay')}`;
+    try {
+      const res = await this._fetchWithTimeout(rpcUrl, {
+        method: 'POST',
+        headers: {
+          apikey: cfg.anonKey,
+          Authorization: `Bearer ${cfg.anonKey}`,
+          'Content-Type': 'application/json',
+          Accept: 'application/json'
+        },
+        body: JSON.stringify({
+          p_client_id: this.clientId,
+          p_player_name: this.sanitizeName(this.playerName),
+          p_level_id: ghostRecord.levelId,
+          p_stars: Math.round(ghostRecord.stars),
+          p_elapsed_ms: Math.round(ghostRecord.elapsedMs),
+          p_crumbs: Math.round(ghostRecord.crumbs),
+          p_frames_json: framesJson
+        })
+      }, 8000);
+      if (!res.ok) return { synced: false, saved: false };
+      const payload = await res.json();
+      const row = Array.isArray(payload) ? payload[0] : payload;
+      return {
+        synced: true,
+        saved: !!(row && row.saved)
+      };
+    } catch (_) {
+      return { synced: false, saved: false };
+    }
   }
 };

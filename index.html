@@ -41,6 +41,10 @@
           <div id="hud-boost-fill"></div>
         </div>
       </div>
+      <div id="hud-ghost-row" class="hud-row hud-ghost-row hidden">
+        <span id="hud-ghost-name" class="hud-label hud-ghost-label">👻 影子</span>
+        <span id="hud-ghost-delta" class="hud-val hud-ghost-delta">±0.0s</span>
+      </div>
     </div>
 
     <div class="hud-top-right">
@@ -117,7 +121,10 @@
         <button id="btn-level-1" class="level-pill active" type="button" role="tab" aria-selected="true" data-level="level1">🍳 第一关 · 深夜厨房</button>
         <button id="btn-level-2" class="level-pill" type="button" role="tab" aria-selected="false" data-level="level2">⛈️ 第二关 · 雷雨古堡</button>
       </div>
-      <div id="title-best-bar" class="title-best-bar">踩着大奶酪轮闯入巨人厨房，安全滚进暖光老鼠洞！</div>
+      <div class="title-meta-row">
+        <div id="title-best-bar" class="title-best-bar">踩着大奶酪轮闯入巨人厨房，安全滚进暖光老鼠洞！</div>
+        <button id="btn-ghost-toggle" class="ghost-mode-pill" type="button" title="点击切换影子竞速对手（全服榜首 / 我的最佳 / 关闭）">👻 影子：加载中</button>
+      </div>
       <div class="title-actions">
         <button id="btn-open-leaderboard" class="btn-dock-side" type="button">
           <span class="dock-btn-icon">🏆</span>
@@ -325,6 +332,7 @@
       <div id="victory-stars" class="stars-row" aria-label="星级评价"></div>
       <h2 id="victory-rank" class="modal-title" style="font-size:26px;">传奇奶酪杂技大师！</h2>
       <div id="vic-rank-status" class="vic-rank-status">正在同步排行榜成绩…</div>
+      <div id="vic-ghost-status" class="vic-ghost-status hidden"></div>
       <button id="vic-unlock-banner" class="vic-unlock-banner hidden" type="button"></button>
 
       <div class="stats-grid">
@@ -378,6 +386,7 @@
   <script src="js/player.js"></script>
   <script src="js/obstacles-castle.js"></script>
   <script src="js/obstacles.js"></script>
+  <script src="js/ghost.js"></script>
   <script src="js/leaderboard.js"></script>
   <script src="js/ui.js"></script>
   <script src="js/main.js"></script>
