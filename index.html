@@ -46,6 +46,10 @@
         <span id="hud-ghost-name" class="hud-label hud-ghost-label">👻 影子</span>
         <span id="hud-ghost-delta" class="hud-val hud-ghost-delta">±0.0s</span>
       </div>
+      <div id="hud-challenge-row" class="hud-row hud-challenge-row hidden">
+        <span id="hud-challenge-name" class="hud-label hud-challenge-label">⚔️ 约战</span>
+        <span id="hud-challenge-target" class="hud-val hud-challenge-target">目标 15.0s</span>
+      </div>
     </div>
 
     <div class="hud-top-right">
@@ -118,6 +122,10 @@
     </header>
 
     <footer class="title-bottom-dock">
+      <div id="challenge-banner" class="challenge-banner hidden" role="status" aria-live="polite">
+        <span id="challenge-banner-text" class="challenge-banner-text">⚔️ 收到好友战书</span>
+        <button id="btn-challenge-dismiss" class="challenge-dismiss-btn" type="button" title="取消约战" aria-label="取消约战">✕</button>
+      </div>
       <div class="title-controls-row">
         <div id="title-level-switch" class="level-switch" role="tablist" aria-label="选择关卡">
           <button id="btn-level-1" class="level-pill active" type="button" role="tab" aria-selected="true" data-level="level1">🍳 第一关 · 深夜厨房</button>
@@ -224,7 +232,10 @@
           <strong id="lb-player-name" class="lb-profile-name">奶香快递鼠</strong>
           <span id="lb-my-summary" class="lb-my-summary">暂无通关记录</span>
         </div>
-        <button id="btn-lb-edit-name" class="lb-mini-btn" type="button">修改昵称</button>
+        <div class="lb-profile-actions">
+          <button id="btn-lb-share-pb" class="lb-mini-btn lb-mini-share hidden" type="button" title="生成本关最佳战绩海报与约战链接">📤 晒最佳</button>
+          <button id="btn-lb-edit-name" class="lb-mini-btn" type="button">修改昵称</button>
+        </div>
       </div>
 
       <form id="lb-name-form" class="lb-name-form hidden">
@@ -341,6 +352,7 @@
       <div id="vic-rank-status" class="vic-rank-status">正在同步排行榜成绩…</div>
       <div id="vic-mutator-status" class="vic-mutator-status hidden"></div>
       <div id="vic-ghost-status" class="vic-ghost-status hidden"></div>
+      <div id="vic-challenge-status" class="vic-challenge-status hidden"></div>
       <button id="vic-unlock-banner" class="vic-unlock-banner hidden" type="button"></button>
 
       <div class="stats-grid">
@@ -362,11 +374,52 @@
 
       <div class="btn-stack" style="margin-top: 10px;">
         <button id="btn-victory-next" class="btn-primary btn-next-level hidden" type="button">挑战第 2 关 · 雷雨古堡 ⛈️</button>
-        <button id="btn-victory-retry" class="btn-primary" type="button">再来一次 🧀</button>
+        <div class="btn-row">
+          <button id="btn-victory-share" class="btn-primary btn-share-victory" type="button">📤 分享战绩 / 约战</button>
+          <button id="btn-victory-retry" class="btn-primary" type="button">再来一次 🧀</button>
+        </div>
         <div class="btn-row">
           <button id="btn-victory-leaderboard" class="btn-secondary" type="button">🏆 查看排行榜</button>
           <button id="btn-victory-home" class="btn-secondary" type="button">返回主页</button>
         </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 战绩海报 + 约战链接合体分享弹窗 -->
+  <section id="modal-share" class="overlay-screen sub-modal share-modal hidden" role="dialog" aria-modal="true" aria-labelledby="share-modal-title">
+    <div class="modal-card modal-share-card">
+      <div class="share-poster-col">
+        <div class="share-poster-frame">
+          <img id="share-poster-img" class="share-poster-img" alt="奶酪快递战绩海报" />
+        </div>
+        <div id="share-poster-tip" class="share-poster-tip">📱 微信内可长按海报直接保存或转发给好友</div>
+      </div>
+
+      <div class="share-actions-col">
+        <div class="lb-header share-header">
+          <div class="lb-title-wrap">
+            <h2 id="share-modal-title" class="lb-title">📤 分享战绩 · 发起约战</h2>
+          </div>
+          <button id="btn-share-close" class="lb-tool-btn" type="button" title="关闭" aria-label="关闭">✕</button>
+        </div>
+
+        <div id="share-summary-pill" class="share-summary-pill">🍳 第一关 · 0.0s ★★★</div>
+
+        <div class="share-btn-group">
+          <button id="btn-share-save" class="btn-primary btn-share-save" type="button">💾 保存高清战绩海报</button>
+          <button id="btn-share-copy" class="btn-primary btn-share-copy" type="button">⚔️ 复制约战战书与链接</button>
+        </div>
+
+        <div class="share-preview-box">
+          <div class="share-preview-head">
+            <span class="share-preview-label">约战文案预览</span>
+            <button id="btn-share-copy-url" class="lb-mini-btn" type="button">🔗 仅复制链接</button>
+          </div>
+          <textarea id="share-text-preview" class="share-text-preview" readonly rows="3" aria-label="约战文案与链接"></textarea>
+        </div>
+
+        <div id="share-feedback" class="share-feedback" aria-live="polite">海报左下角自带专属约战二维码，扫码直达同关卡</div>
       </div>
     </div>
   </section>
@@ -396,6 +449,7 @@
   <script src="js/obstacles.js"></script>
   <script src="js/ghost.js"></script>
   <script src="js/leaderboard.js"></script>
+  <script src="js/share.js"></script>
   <script src="js/ui.js"></script>
   <script src="js/main.js"></script>
 </body>

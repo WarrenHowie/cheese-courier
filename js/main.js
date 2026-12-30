@@ -141,10 +141,25 @@ window.CheeseCourier.GameApp = class GameApp {
     this.mutators = this._loadMutators();
     this.runMutators = { ...this.mutators };
 
+    // 战绩分享与好友约战状态
+    this.activeChallenge = null;
+    this.challengeGhostLoaded = false;
+    this.lastVictoryShareData = null;
+    this.currentShareArtifact = null;
+
     this._initRenderer();
     this._initWorld();
     this._initUI();
     this.ghostMode = this.ghost ? this.ghost.getSavedMode() : 'wr';
+    this.activeChallenge = this.share ? this.share.parseChallengeFromUrl(window.location.search) : null;
+    if (this.activeChallenge && this.activeChallenge.levelId === this.level.id) {
+      this.mutators = {
+        fragile: !!(this.activeChallenge.mutators && this.activeChallenge.mutators.fragile),
+        darkFog: !!(this.activeChallenge.mutators && this.activeChallenge.mutators.darkFog)
+      };
+    } else if (this.activeChallenge) {
+      this.activeChallenge = null;
+    }
     this.ui.setTouchMode(this.isTouchMode);
     this._resizeViewport();
     this._bindInputs();
@@ -157,11 +172,15 @@ window.CheeseCourier.GameApp = class GameApp {
     this._snapCameraToPlayer();
     this.ui.syncLevelMeta(this.level);
     this.ui.syncMutators(this.mutators);
+    this.ui.syncChallengeBanner(this.activeChallenge, false);
     this.ui.showScreen('start');
     this.audio.setTheme(this.level.theme || 'kitchen');
     this.audio.setBgmMode('title');
     this._syncHud();
     this._refreshGhostForCurrentLevel(true);
+    if (this.activeChallenge) {
+      this._loadChallengeGhost(this.activeChallenge);
+    }
 
     window.__CHEESE_GAME__ = this;
 
@@ -454,6 +473,7 @@ window.CheeseCourier.GameApp = class GameApp {
   _initWorld() {
     this.audio = new window.CheeseCourier.AudioEngine();
     this.leaderboard = new window.CheeseCourier.LeaderboardService();
+    this.share = window.CheeseCourier.ShareManager ? new window.CheeseCourier.ShareManager() : null;
     this.skins = new window.CheeseCourier.SkinManager();
     ['level1', 'level2'].forEach((lid) => {
       this.skins.syncFromPersonalBest(this.leaderboard.getPersonalBest(lid), lid);
@@ -547,6 +567,11 @@ window.CheeseCourier.GameApp = class GameApp {
       this.leaderboard.getPersonalBest(this.level.id),
       this.level
     );
+    if (this.activeChallenge && this.activeChallenge.levelId !== this.level.id) {
+      this.activeChallenge = null;
+      this.challengeGhostLoaded = false;
+      this.ui.syncChallengeBanner(null, false);
+    }
     if (this.rivalGhost && this.rivalGhost.levelId !== this.level.id) {
       this.rivalGhost = null;
       if (this.ghostMode === 'rival') {
@@ -599,7 +624,13 @@ window.CheeseCourier.GameApp = class GameApp {
       onSelectLeaderboardLevel: (levelId) => this.selectLeaderboardLevel(levelId),
       onToggleGhostMode: () => this.cycleGhostMode(),
       onRaceLeaderboardGhost: (levelId, entry, isMe) => this.raceLeaderboardGhost(levelId, entry, isMe),
-      onToggleMutator: (key) => this.toggleMutator(key)
+      onToggleMutator: (key) => this.toggleMutator(key),
+      onOpenVictoryShare: () => this.openShareModalFromVictory(),
+      onShareLeaderboardPb: () => this.openShareModalFromLeaderboardPb(),
+      onDismissChallenge: () => this.dismissChallenge(),
+      onSaveSharePoster: () => this.saveSharePoster(),
+      onCopyShareText: () => this.copyShareText(),
+      onCopyShareUrl: () => this.copyShareUrl()
     });
     this.ui.syncMute(this.audio.muted);
     this.ui.setReducedMotion(this.reducedMotion);
@@ -982,7 +1013,9 @@ window.CheeseCourier.GameApp = class GameApp {
       this.ghost.setVisible(false);
     }
     this.ui.updateGhostHud(null);
+    this.ui.updateChallengeHud(null, false);
     this.ui.syncMutators(this.mutators);
+    this.ui.syncChallengeBanner(this.activeChallenge, this.challengeGhostLoaded);
     this.state = 'start';
     this.ui.syncSkinsBadge(this.skins.hasUnseen());
     this.ui.syncLevelMeta(this.level);
@@ -1019,7 +1052,8 @@ window.CheeseCourier.GameApp = class GameApp {
 
       const code = e.code;
       if (code === 'Escape' && this.ui.hasOpenSubModal()) {
-        if (this.ui.isSkinsOpen()) this.closeSkins();
+        if (this.ui.isShareOpen()) this.ui.closeShareModal();
+        else if (this.ui.isSkinsOpen()) this.closeSkins();
         else this.ui.closeSubModals();
         return;
       }
@@ -1609,6 +1643,10 @@ window.CheeseCourier.GameApp = class GameApp {
       deltaSec: 0,
       ghostFinished: false
     } : null);
+    this.ui.updateChallengeHud(
+      (this.activeChallenge && this.activeChallenge.levelId === this.level.id) ? this.activeChallenge : null,
+      !!(chosenGhost && chosenGhost.source === 'rival')
+    );
 
     this.camYaw = this.player.yaw;
     this.camPitch = 0.21;
@@ -1622,7 +1660,7 @@ window.CheeseCourier.GameApp = class GameApp {
     this.audio.setBgmDynamics({ urgent: false, boosting: false });
     this.audio.setBgmMode('playing');
     this.ui.showScreen('playing');
-    const isCastle = this.level.id === 'level2';
+        const isCastle = this.level.id === 'level2';
     let toastTitle = isCastle ? '⛈️ 闯入雷雨古堡！' : '🧀 开始配送！';
     let startHint = isCastle
       ? (this.isTouchMode
@@ -1631,7 +1669,13 @@ window.CheeseCourier.GameApp = class GameApp {
       : (this.isTouchMode
         ? '左手摇杆随视角移动 · 单指滑屏 360° 转视角 · 右下键跳跃与加速'
         : 'WASD/方向键 随视角移动 · 鼠标拖拽或 Q/E 360°转视角 · 空格跳跃');
-    if (this.runMutators.fragile || this.runMutators.darkFog) {
+    if (this.activeChallenge && this.activeChallenge.levelId === this.level.id) {
+      const ch = this.activeChallenge;
+      toastTitle = `⚔️ 应战「${ch.challengerName}」· 目标 ${ch.targetSec.toFixed(1)}s`;
+      startHint = (chosenGhost && chosenGhost.source === 'rival')
+        ? `对方的紫光 3D 影子已出发！跑赢它就能打破「${ch.challengerName}」的战书纪录！`
+        : `按对方同条件开跑！只要跑进 ${ch.targetSec.toFixed(1)} 秒内即可破纪录反杀！`;
+    } else if (this.runMutators.fragile || this.runMutators.darkFog) {
       const tagNames = [];
       if (this.runMutators.fragile) tagNames.push('💥 脆皮极限');
       if (this.runMutators.darkFog) tagNames.push('🌫 迷雾极暗');
@@ -2119,6 +2163,29 @@ window.CheeseCourier.GameApp = class GameApp {
           fragileMode: !!(this.runMutators && this.runMutators.fragile)
         });
         this._handleVictoryGhost(this.elapsed);
+        const challengeOutcome = this._handleVictoryChallenge(this.elapsed);
+        const rankTitles = ['', '顺利送达！', '银牌配送员！', '传奇奶酪杂技大师！'];
+        const isFragile = !!(this.runMutators && this.runMutators.fragile);
+        const eqSkins = this.skins.getEquipped();
+        this.lastVictoryShareData = {
+          levelId: this.level.id,
+          stars,
+          elapsed: this.elapsed,
+          crumbs: this.crumbsCollected,
+          totalCrumbs: this.level.breadcrumbs.length,
+          integrity: effectiveIntegrity,
+          maxIntegrity: this.player.maxIntegrity,
+          totalHits: this.totalHitsTaken,
+          mutators: { ...this.runMutators },
+          playerName: this.leaderboard.getPlayerName(),
+          collectibleLabel: this.level.collectibleLabel || '面包屑',
+          rankTitle: rankTitles[stars] || '顺利送达！',
+          rank: null,
+          isPersonalBest: false,
+          skinComboLabel: `${eqSkins.mouse.icon} ${eqSkins.mouse.name} × ${eqSkins.cheese.icon} ${eqSkins.cheese.name}`,
+          highlightText: challengeOutcome || '',
+          ghostClientId: (!isFragile && this.leaderboard.isOnlineEnabled()) ? this.leaderboard.clientId : ''
+        };
         this._submitVictoryScore({
           stars,
           elapsed: this.elapsed,
@@ -2248,6 +2315,15 @@ window.CheeseCourier.GameApp = class GameApp {
     );
 
     if (res.mode === 'online' && res.synced) {
+      if (this.lastVictoryShareData && this.lastVictoryShareData.levelId === this.level.id) {
+        this.lastVictoryShareData.rank = res.rank || null;
+        this.lastVictoryShareData.isPersonalBest = !!res.isNewBest;
+        if (!this.lastVictoryShareData.highlightText && res.rank) {
+          this.lastVictoryShareData.highlightText = res.isNewBest
+            ? `🏆 刷新个人最佳 · 当前高居全服第 ${res.rank} 名！`
+            : `☁️ 已同步全服实时榜 · 当前全服第 ${res.rank} 名`;
+        }
+      }
       const rankPart = res.rank ? ` · 当前全服第 ${res.rank} 名` : '';
       this.ui.setVictoryRankStatus(
         res.isNewBest ? `🏆 刷新个人最佳并已上全服榜${rankPart}！` : `☁️ 成绩已同步${rankPart}`
@@ -2274,6 +2350,282 @@ window.CheeseCourier.GameApp = class GameApp {
       this.ui.setVictoryRankStatus(
         res.isNewBest ? '🎉 刷新本机最佳纪录！（接入 Supabase 后开启全服同步）' : '✓ 已记录本机成绩'
       );
+    }
+  }
+
+  async _loadChallengeGhost(challenge) {
+    if (!challenge || !challenge.ghostClientId || !this.ghost || !this.leaderboard.isOnlineEnabled()) return;
+    try {
+      const raw = await this.leaderboard.fetchGhostByClient(challenge.levelId, challenge.ghostClientId);
+      if (!raw || !this.activeChallenge || this.activeChallenge !== challenge) return;
+      const norm = this.ghost.normalizeGhost(raw, challenge.levelId, 'rival');
+      if (!norm) return;
+      // 保留战书中的发起者昵称与轨迹
+      norm.playerName = challenge.challengerName || norm.playerName;
+      this.rivalGhost = norm;
+      this.ghostMode = 'rival';
+      this.challengeGhostLoaded = true;
+      if (this.level && this.level.id === challenge.levelId) {
+        this.ui.syncChallengeBanner(this.activeChallenge, true);
+        this._syncGhostPillUI();
+      }
+    } catch (_) {
+      // 云端影子不可达时优雅降级为纯时间目标约战
+    }
+  }
+
+  dismissChallenge() {
+    this.activeChallenge = null;
+    this.challengeGhostLoaded = false;
+    this.ui.syncChallengeBanner(null, false);
+    this.ui.updateChallengeHud(null, false);
+    // 恢复用户本机原本保存的词条与影子模式
+    this.mutators = this._loadMutators();
+    this.ui.syncMutators(this.mutators);
+    if (this.kitchen && !(this.ui && this.ui.isSkinsOpen())) {
+      this.kitchen.setDarkFogMode(this.mutators.darkFog);
+    }
+    if (this.ghostMode === 'rival') {
+      this.rivalGhost = null;
+      this.ghostMode = this.ghost ? this.ghost.getSavedMode() : 'wr';
+      this._syncGhostPillUI();
+    }
+    try {
+      if (window.history && typeof window.history.replaceState === 'function') {
+        const cleanUrl = new URL(window.location.href);
+        ['challenge', 'c', 's', 'by', 'mut', 'ghost'].forEach((k) => cleanUrl.searchParams.delete(k));
+        window.history.replaceState({}, '', cleanUrl.toString());
+      }
+    } catch (_) {
+      // ignore history errors
+    }
+  }
+
+  _handleVictoryChallenge(elapsedSec) {
+    const ch = this.activeChallenge;
+    if (!ch || ch.levelId !== this.level.id) {
+      this.ui.setVictoryChallengeStatus('', '');
+      return '';
+    }
+    const reqF = !!(ch.mutators && ch.mutators.fragile);
+    const reqD = !!(ch.mutators && ch.mutators.darkFog);
+    const runF = !!(this.runMutators && this.runMutators.fragile);
+    const runD = !!(this.runMutators && this.runMutators.darkFog);
+
+    // 约战包含词条要求时，至少需开启对方同款词条才算有效应战
+    if ((reqF && !runF) || (reqD && !runD)) {
+      const msg = `⚠️ 未开启「${ch.challengerName}」同款词条，本次未计入应战结果`;
+      this.ui.setVictoryChallengeStatus(msg, 'warn');
+      return '';
+    }
+
+    const diff = elapsedSec - ch.targetSec;
+    if (diff <= -0.05) {
+      const msg = `🎉 破约战成功！比「${ch.challengerName}」快了 ${Math.abs(diff).toFixed(1)} 秒！`;
+      this.ui.setVictoryChallengeStatus(msg, 'win');
+      return msg;
+    }
+    if (Math.abs(diff) < 0.05) {
+      const msg = `🤝 惊险打平！与「${ch.challengerName}」同为 ${ch.targetSec.toFixed(1)} 秒！`;
+      this.ui.setVictoryChallengeStatus(msg, 'win');
+      return msg;
+    }
+    const msg = `😤 惜败 ${diff.toFixed(1)} 秒（目标 ${ch.targetSec.toFixed(1)}s），再冲一把拿下「${ch.challengerName}」！`;
+    this.ui.setVictoryChallengeStatus(msg, 'lose');
+    return '';
+  }
+
+  /**
+   * 同步截取一帧高颜值 3D 小鼠+奶酪定妆照（临时借用当前已装备皮肤与关卡出生点光影，截完立刻无痕还原，零运行期开销）
+   */
+  _capturePosterHeroSnapshot() {
+    if (!this.renderer || !this.scene || !this.camera || !this.player || this.contextLost) return null;
+
+    const savedCamPos = this.camera.position.clone();
+    const savedCamQuat = this.camera.quaternion.clone();
+    const savedCamFov = this.camera.fov;
+    const savedPlayerPos = this.player.pos.clone();
+    const savedPlayerYaw = this.player.yaw;
+    const savedSpinX = this.player.wheelSpinX;
+    const savedStep = this.player.stepPhase;
+    const savedPlayerVis = this.player.root.visible;
+    const savedGhostVis = this.ghost && this.ghost.root ? this.ghost.root.visible : false;
+    const savedDarkFog = !!(this.kitchen && this.kitchen.darkFogMode);
+
+    let snapCanvas = null;
+    try {
+      // 极暗模式下暂时补足照明 1 帧，确保海报里皮肤细节与关卡背景清晰出片
+      if (savedDarkFog && this.kitchen) {
+        this.kitchen.setDarkFogMode(false);
+      }
+      if (this.ghost && this.ghost.root) {
+        this.ghost.root.visible = false;
+      }
+
+      const sp = this.level.spawn;
+      this.player.pos.set(sp.x, sp.y + this.player.wheelRadius, sp.z);
+      // 仅在 1 帧定妆照中把小鼠朝向镜头微偏 3/4 正面，既展现萌脸与头饰皮肤，又保留纵深关卡背景
+      this.player.yaw = (sp.yaw || 0) + Math.PI + 0.42;
+      this.player.root.visible = true;
+      this.player._syncTransforms(this.worldTime, 1.2);
+
+      const angle = 0.56;
+      const dist = 2.48;
+      this.camera.fov = 52;
+      this.camera.updateProjectionMatrix();
+      this.camera.position.set(
+        this.player.pos.x + Math.sin(angle) * dist,
+        this.player.pos.y + 0.68,
+        this.player.pos.z + Math.cos(angle) * dist
+      );
+      this.camera.lookAt(this.player.pos.x, this.player.pos.y + 0.42, this.player.pos.z);
+
+      this.renderer.render(this.scene, this.camera);
+
+      snapCanvas = document.createElement('canvas');
+      snapCanvas.width = this.canvas.width;
+      snapCanvas.height = this.canvas.height;
+      const sctx = snapCanvas.getContext('2d');
+      if (sctx) {
+        sctx.drawImage(this.canvas, 0, 0);
+      }
+    } catch (_) {
+      snapCanvas = null;
+    } finally {
+      if (savedDarkFog && this.kitchen) {
+        this.kitchen.setDarkFogMode(true);
+      }
+      if (this.ghost && this.ghost.root) {
+        this.ghost.root.visible = savedGhostVis;
+      }
+      this.player.pos.copy(savedPlayerPos);
+      this.player.yaw = savedPlayerYaw;
+      this.player.wheelSpinX = savedSpinX;
+      this.player.stepPhase = savedStep;
+      this.player.root.visible = savedPlayerVis;
+      this.player._syncTransforms(this.worldTime, 0);
+
+      this.camera.fov = savedCamFov;
+      this.camera.updateProjectionMatrix();
+      this.camera.position.copy(savedCamPos);
+      this.camera.quaternion.copy(savedCamQuat);
+      try {
+        this.renderer.render(this.scene, this.camera);
+      } catch (_) {
+        // ignore restore render errors
+      }
+    }
+    return snapCanvas;
+  }
+
+  _openShareWithPayload(payload) {
+    if (!this.share || !payload) return;
+    this.audio.unlock();
+    const heroCanvas = this._capturePosterHeroSnapshot();
+    const rendered = this.share.renderPoster({
+      ...payload,
+      heroCanvas
+    });
+    const secStr = Number(payload.elapsed || 0).toFixed(1).replace('.', '_');
+    const filename = `cheese-courier-${payload.levelId}-${secStr}s.png`;
+    this.currentShareArtifact = {
+      canvas: rendered.canvas,
+      dataUrl: rendered.dataUrl,
+      challengeUrl: rendered.challengeUrl,
+      shareText: rendered.shareText,
+      filename
+    };
+
+    const isCastle = payload.levelId === 'level2';
+    const starsStr = '★'.repeat(Math.max(1, Math.min(3, payload.stars || 1)));
+    const mutTags = [];
+    if (payload.mutators && payload.mutators.fragile) mutTags.push('💥脆皮');
+    if (payload.mutators && payload.mutators.darkFog) mutTags.push('🌫极暗');
+    const mutPart = mutTags.length > 0 ? ` · ${mutTags.join('+')}` : '';
+    const summaryText = `${isCastle ? '⛈️ 第二关·古堡' : '🍳 第一关·厨房'} · ${Number(payload.elapsed || 0).toFixed(1)}s ${starsStr}${mutPart}`;
+    const isWeChat = /MicroMessenger/i.test(navigator.userAgent || '');
+
+    this.ui.openShareModal({
+      dataUrl: rendered.dataUrl,
+      shareText: rendered.shareText,
+      summaryText,
+      isWeChat
+    });
+  }
+
+  openShareModalFromVictory() {
+    if (!this.lastVictoryShareData) return;
+    this._openShareWithPayload({
+      ...this.lastVictoryShareData,
+      playerName: this.leaderboard.getPlayerName()
+    });
+  }
+
+  openShareModalFromLeaderboardPb() {
+    const lid = this.leaderboardLevelId || this.level.id;
+    const pb = this.leaderboard.getPersonalBest(lid);
+    if (!pb) return;
+    const lvl = (window.CheeseCourier.LEVELS && window.CheeseCourier.LEVELS[lid]) || this.level;
+    const eqSkins = this.skins.getEquipped();
+    const rankTitles = ['', '顺利送达！', '银牌配送员！', '传奇奶酪杂技大师！'];
+    this._openShareWithPayload({
+      levelId: lid,
+      stars: pb.stars || 1,
+      elapsed: (pb.elapsed_ms || 0) / 1000,
+      crumbs: pb.crumbs || 0,
+      totalCrumbs: (lvl && lvl.breadcrumbs && lvl.breadcrumbs.length) || 24,
+      integrity: typeof pb.effective_integrity === 'number' ? pb.effective_integrity : 3,
+      maxIntegrity: 3,
+      totalHits: typeof pb.total_hits === 'number' ? pb.total_hits : 0,
+      mutators: { fragile: false, darkFog: false },
+      playerName: this.leaderboard.getPlayerName(),
+      collectibleLabel: (lvl && lvl.collectibleLabel) || (lid === 'level2' ? '古堡珍馐' : '面包屑'),
+      rankTitle: rankTitles[pb.stars || 1] || '顺利送达！',
+      rank: null,
+      isPersonalBest: true,
+      skinComboLabel: `${eqSkins.mouse.icon} ${eqSkins.mouse.name} × ${eqSkins.cheese.icon} ${eqSkins.cheese.name}`,
+      highlightText: '🏆 本关个人最佳纪录 · 扫码即可与我的 3D 影子赛跑！',
+      ghostClientId: this.leaderboard.isOnlineEnabled() ? this.leaderboard.clientId : ''
+    });
+  }
+
+  async saveSharePoster() {
+    if (!this.share || !this.currentShareArtifact) return;
+    const res = await this.share.saveOrSharePoster(
+      this.currentShareArtifact.canvas,
+      this.currentShareArtifact.filename,
+      this.currentShareArtifact.shareText
+    );
+    if (res.method === 'wechat_longpress') {
+      this.ui.setShareFeedback('👆 微信限制网页直存相册，请直接长按左侧海报图片保存或转发好友！', 'ok');
+    } else if (res.ok && res.method === 'web_share') {
+      this.ui.setShareFeedback('✓ 已调起系统分享面板，选微信好友或朋友圈即可发送！', 'ok');
+    } else if (res.ok && res.method === 'download') {
+      this.ui.setShareFeedback(`✓ 高清战绩海报已保存（${this.currentShareArtifact.filename}）！`, 'ok');
+    } else if (res.method === 'cancelled') {
+      this.ui.setShareFeedback('已取消系统分享，你也可以直接长按海报或复制约战链接', '');
+    } else {
+      this.ui.setShareFeedback('请右键或长按左侧海报图片手动保存', 'warn');
+    }
+  }
+
+  async copyShareText() {
+    if (!this.share || !this.currentShareArtifact) return;
+    const ok = await this.share.copyText(this.currentShareArtifact.shareText);
+    if (ok) {
+      this.ui.setShareFeedback('✓ 已复制战书文案与约战链接，快去微信群粘贴拉人 PK！', 'ok');
+    } else {
+      this.ui.setShareFeedback('浏览器拦截了自动复制，请长按上方文本框全选复制', 'warn');
+    }
+  }
+
+  async copyShareUrl() {
+    if (!this.share || !this.currentShareArtifact) return;
+    const ok = await this.share.copyText(this.currentShareArtifact.challengeUrl);
+    if (ok) {
+      this.ui.setShareFeedback('✓ 已复制纯约战链接！', 'ok');
+    } else {
+      this.ui.setShareFeedback('浏览器拦截了自动复制，请长按上方文本框复制', 'warn');
     }
   }
 };

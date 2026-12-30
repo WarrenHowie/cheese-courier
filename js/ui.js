@@ -46,7 +46,27 @@ window.CheeseCourier.UIManager = class UIManager {
     this.elHudGhostRow = document.getElementById('hud-ghost-row');
     this.elHudGhostName = document.getElementById('hud-ghost-name');
     this.elHudGhostDelta = document.getElementById('hud-ghost-delta');
+    this.elHudChallengeRow = document.getElementById('hud-challenge-row');
+    this.elHudChallengeName = document.getElementById('hud-challenge-name');
+    this.elHudChallengeTarget = document.getElementById('hud-challenge-target');
+    this.elChallengeBanner = document.getElementById('challenge-banner');
+    this.elChallengeBannerText = document.getElementById('challenge-banner-text');
+    this.btnChallengeDismiss = document.getElementById('btn-challenge-dismiss');
     this.elVicGhostStatus = document.getElementById('vic-ghost-status');
+    this.elVicChallengeStatus = document.getElementById('vic-challenge-status');
+    this.btnVictoryShare = document.getElementById('btn-victory-share');
+    this.btnLbSharePb = document.getElementById('btn-lb-share-pb');
+
+    // 合体分享弹窗（战绩海报 + 约战链接）
+    this.modalShare = document.getElementById('modal-share');
+    this.elSharePosterImg = document.getElementById('share-poster-img');
+    this.elSharePosterTip = document.getElementById('share-poster-tip');
+    this.elShareSummaryPill = document.getElementById('share-summary-pill');
+    this.btnShareSave = document.getElementById('btn-share-save');
+    this.btnShareCopy = document.getElementById('btn-share-copy');
+    this.btnShareCopyUrl = document.getElementById('btn-share-copy-url');
+    this.elShareTextPreview = document.getElementById('share-text-preview');
+    this.elShareFeedback = document.getElementById('share-feedback');
     this.btnMutFragile = document.getElementById('btn-mut-fragile');
     this.btnMutDarkFog = document.getElementById('btn-mut-darkfog');
     this.elHudMutatorBadges = document.getElementById('hud-mutator-badges');
@@ -140,6 +160,11 @@ window.CheeseCourier.UIManager = class UIManager {
     document.getElementById('btn-fail-home').addEventListener('click', () => this.cb.onReturnHome());
 
     document.getElementById('btn-victory-retry').addEventListener('click', () => this.cb.onRestartFull());
+    if (this.btnVictoryShare) {
+      this.btnVictoryShare.addEventListener('click', () => {
+        if (this.cb.onOpenVictoryShare) this.cb.onOpenVictoryShare();
+      });
+    }
     if (this.btnVictoryNext) {
       this.btnVictoryNext.addEventListener('click', () => {
         if (this.cb.onNextLevel) this.cb.onNextLevel();
@@ -147,6 +172,43 @@ window.CheeseCourier.UIManager = class UIManager {
     }
     document.getElementById('btn-victory-leaderboard').addEventListener('click', () => this.cb.onOpenLeaderboard(false));
     document.getElementById('btn-victory-home').addEventListener('click', () => this.cb.onReturnHome());
+
+    if (this.btnChallengeDismiss) {
+      this.btnChallengeDismiss.addEventListener('click', () => {
+        if (this.cb.onDismissChallenge) this.cb.onDismissChallenge();
+      });
+    }
+    if (this.btnLbSharePb) {
+      this.btnLbSharePb.addEventListener('click', () => {
+        if (this.cb.onShareLeaderboardPb) this.cb.onShareLeaderboardPb();
+      });
+    }
+
+    // 战绩分享弹窗按钮
+    const btnShareClose = document.getElementById('btn-share-close');
+    if (btnShareClose) {
+      btnShareClose.addEventListener('click', () => this.closeShareModal());
+    }
+    if (this.modalShare) {
+      this.modalShare.addEventListener('click', (e) => {
+        if (e.target === this.modalShare) this.closeShareModal();
+      });
+    }
+    if (this.btnShareSave) {
+      this.btnShareSave.addEventListener('click', () => {
+        if (this.cb.onSaveSharePoster) this.cb.onSaveSharePoster();
+      });
+    }
+    if (this.btnShareCopy) {
+      this.btnShareCopy.addEventListener('click', () => {
+        if (this.cb.onCopyShareText) this.cb.onCopyShareText();
+      });
+    }
+    if (this.btnShareCopyUrl) {
+      this.btnShareCopyUrl.addEventListener('click', () => {
+        if (this.cb.onCopyShareUrl) this.cb.onCopyShareUrl();
+      });
+    }
 
     // 大厅选关按钮
     if (this.btnLevel1) {
@@ -287,8 +349,40 @@ window.CheeseCourier.UIManager = class UIManager {
     return (
       !this.modalLeaderboard.classList.contains('hidden') ||
       !this.modalControls.classList.contains('hidden') ||
-      (this.modalSkins && !this.modalSkins.classList.contains('hidden'))
+      (this.modalSkins && !this.modalSkins.classList.contains('hidden')) ||
+      this.isShareOpen()
     );
+  }
+
+  isShareOpen() {
+    return !!(this.modalShare && !this.modalShare.classList.contains('hidden'));
+  }
+
+  openShareModal({ dataUrl, shareText, summaryText, isWeChat = false }) {
+    if (!this.modalShare) return;
+    if (this.elSharePosterImg) this.elSharePosterImg.src = dataUrl || '';
+    if (this.elShareSummaryPill) this.elShareSummaryPill.textContent = summaryText || '';
+    if (this.elShareTextPreview) this.elShareTextPreview.value = shareText || '';
+    if (this.elSharePosterTip) {
+      this.elSharePosterTip.textContent = isWeChat
+        ? '📱 微信内直接长按上方海报即可保存或转发给好友'
+        : '📱 手机可长按海报存图 · 电脑点右侧一键下载高清 PNG';
+    }
+    if (this.btnShareSave) {
+      this.btnShareSave.textContent = isWeChat ? '👆 长按左侧海报保存 / 转发' : '💾 保存高清战绩海报';
+    }
+    this.setShareFeedback('海报左下角自带专属约战二维码，扫码直达同关卡', '');
+    this.modalShare.classList.remove('hidden');
+  }
+
+  closeShareModal() {
+    if (this.modalShare) this.modalShare.classList.add('hidden');
+  }
+
+  setShareFeedback(text, tone = '') {
+    if (!this.elShareFeedback) return;
+    this.elShareFeedback.textContent = text || '';
+    this.elShareFeedback.className = `share-feedback${tone ? ` ${tone}` : ''}`;
   }
 
   isSkinsOpen() {
@@ -326,6 +420,7 @@ window.CheeseCourier.UIManager = class UIManager {
     this.toggleNameEditor(false);
     this.modalLeaderboard.classList.add('hidden');
     this.modalControls.classList.add('hidden');
+    this.closeShareModal();
     this.closeSkinsModal();
   }
 
@@ -515,6 +610,7 @@ window.CheeseCourier.UIManager = class UIManager {
       const summary = `${starsStr} · ${secStr}s · ${icon}${personalBest.crumbs}`;
       if (this.elTitleBestBar) this.elTitleBestBar.textContent = `本关最佳：${summary}`;
       if (this.elLbMySummary) this.elLbMySummary.textContent = `最佳 ${summary}`;
+      if (this.btnLbSharePb) this.btnLbSharePb.classList.remove('hidden');
     } else {
       if (this.elTitleBestBar) {
         this.elTitleBestBar.textContent = (level && level.id === 'level2')
@@ -522,6 +618,7 @@ window.CheeseCourier.UIManager = class UIManager {
           : '踩着大奶酪轮闯入巨人厨房，安全滚进暖光老鼠洞！';
       }
       if (this.elLbMySummary) this.elLbMySummary.textContent = '本关暂无通关记录';
+      if (this.btnLbSharePb) this.btnLbSharePb.classList.add('hidden');
     }
   }
 
@@ -671,6 +768,49 @@ window.CheeseCourier.UIManager = class UIManager {
     }
     this.elVicGhostStatus.textContent = text;
     this.elVicGhostStatus.className = `vic-ghost-status${tone ? ` ${tone}` : ''}`;
+  }
+
+  setVictoryChallengeStatus(text, tone = '') {
+    if (!this.elVicChallengeStatus) return;
+    if (!text) {
+      this.elVicChallengeStatus.className = 'vic-challenge-status hidden';
+      this.elVicChallengeStatus.textContent = '';
+      return;
+    }
+    this.elVicChallengeStatus.textContent = text;
+    this.elVicChallengeStatus.className = `vic-challenge-status${tone ? ` ${tone}` : ''}`;
+  }
+
+  syncChallengeBanner(challenge, ghostLoaded = false) {
+    if (!this.elChallengeBanner || !this.elChallengeBannerText) return;
+    if (!challenge) {
+      this.elChallengeBanner.classList.add('hidden');
+      this.elChallengeBannerText.textContent = '';
+      return;
+    }
+    const starsStr = '★'.repeat(challenge.stars || 3);
+    const mutTags = [];
+    if (challenge.mutators && challenge.mutators.fragile) mutTags.push('💥脆皮');
+    if (challenge.mutators && challenge.mutators.darkFog) mutTags.push('🌫极暗');
+    const mutPart = mutTags.length > 0 ? ` · ${mutTags.join('+')}` : '';
+    const ghostPart = ghostLoaded ? ' · 🎯 3D影子已就位' : '';
+    this.elChallengeBannerText.textContent = `⚔️ 「${challenge.challengerName}」发来战书：目标 ${challenge.targetSec.toFixed(1)}s ${starsStr}${mutPart}${ghostPart}`;
+    this.elChallengeBanner.classList.remove('hidden');
+  }
+
+  updateChallengeHud(challenge, hasRivalGhost = false) {
+    if (!this.elHudChallengeRow) return;
+    if (!challenge || hasRivalGhost) {
+      this.elHudChallengeRow.classList.add('hidden');
+      return;
+    }
+    if (this.elHudChallengeName) {
+      this.elHudChallengeName.textContent = `⚔️ ${challenge.challengerName}`;
+    }
+    if (this.elHudChallengeTarget) {
+      this.elHudChallengeTarget.textContent = `目标 ${challenge.targetSec.toFixed(1)}s`;
+    }
+    this.elHudChallengeRow.classList.remove('hidden');
   }
 
   syncMutators(mutators) {
